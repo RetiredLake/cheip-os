@@ -723,6 +723,11 @@ fn torch_dir() -> Option<PathBuf> {
     })
 }
 
+/// A flash LED to light: without one there is no flashlight to offer
+pub fn has_torch() -> bool {
+    torch_dir().is_some()
+}
+
 pub fn set_torch(on: bool) {
     if let Some(d) = torch_dir() {
         let max = read_trim(d.join("max_brightness")).unwrap_or_else(|| "1".into());
