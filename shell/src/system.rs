@@ -23,7 +23,12 @@ pub fn battery() -> Option<(i32, bool)> {
         if read_trim(d.join("type")).as_deref() == Some("Battery") {
             // smbb-bif on the Lumia is a Battery without capacity: fall through
             if let Some(cap) = read_trim(d.join("capacity")).and_then(|c| c.parse().ok()) {
-                let charging = read_trim(d.join("status")).as_deref() == Some("Charging");
+                let status = read_trim(d.join("status")).unwrap_or_default();
+                // A fuel gauge with no charger driver behind it says "Unknown"
+                // (the Galaxy Tab A 9.7 with S Pen: MAX77849 gauge, no driver for
+                // its charger): plugged in is then a USB cable seen by the PMIC,
+                // or current going into the battery
+                let charging = status == "Charging" || (status == "Unknown" && (usb_power_in() || battery_ua(&d).is_some_and(|ua| ua > 50_000)));
                 return Some((cap, charging));
             }
         }
@@ -147,6 +152,25 @@ fn iadc_ma(ch: u8) -> Option<f64> {
         }
     }
     None
+}
+
+/// A charging cable on USB as an extcon device reports it (the PMIC's VBUS
+/// detection): a host port or a charger, not USB host mode (power going out)
+fn usb_power_in() -> bool {
+    const IN: [&str; 7] = ["USB", "SDP", "DCP", "CDP", "ACA", "FAST-CHARGER", "SLOW-CHARGER"];
+    class_dirs("extcon").iter().any(|e| {
+        fs::read_dir(e).into_iter().flatten().flatten().any(|c| {
+            c.file_name().to_string_lossy().starts_with("cable.")
+                && read_trim(c.path().join("state")).as_deref() == Some("1")
+                && read_trim(c.path().join("name")).is_some_and(|n| IN.contains(&n.as_str()))
+        })
+    })
+}
+
+/// Battery current in µA from a fuel gauge, positive into the battery (the
+/// power_supply convention): the average when there is one
+fn battery_ua(d: &Path) -> Option<i64> {
+    read_trim(d.join("current_avg")).or_else(|| read_trim(d.join("current_now"))).and_then(|c| c.parse().ok())
 }
 
 /// Last measured battery current in mA (positive = draining), for the Log
