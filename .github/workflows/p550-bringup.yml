@@ -16,6 +16,7 @@ on:
     branches: [samsung-gt5note10wifi]
     paths:
       - "devices/samsung-gt5note10wifi/**"
+      - "!devices/samsung-gt5note10wifi/**.md"
       - "lk/cheip-sd.patch"
       - ".github/workflows/p550-bringup.yml"
 

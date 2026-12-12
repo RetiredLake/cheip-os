@@ -302,13 +302,19 @@ the pen, but the mainline port does not need them.
 1. Open a device request for the SM-P550 and say it is being ported.
 2. `build.sh` modelled on the Lenovo one: `lk2nd-msm8916` with
    `lk/cheip-sd.patch`, built in GitHub Actions in the fork.
-3. One write to the tablet: lk2nd to BOOT from Download mode with Heimdall.
-   - Before that, read the partition name with `heimdall print-pit`, which
-     only reads.
-   - The way back is the stock `boot` image from the backup, written the
-     same way.
-4. Plain postmarketOS from the generic msm8916 image on a microSD. Check
-   display, touch, Wi-Fi and sound with the T550 device tree.
+3. lk2nd to BOOT and plain postmarketOS (the generic `qcom-msm8916` image,
+   kernel variant `extlinux`) to userdata, both from TWRP with `adb push`
+   to the partitions' block devices.
+   - Before writing, check in TWRP which `mmcblk0p` each name points to
+     (`/dev/block/platform/*/by-name/`).
+   - lk2nd finds the image there by itself: it reads the partition table
+     inside userdata and starts `extlinux/extlinux.conf` from its boot
+     partition.
+   - Android is not kept next to lk2nd: its data partition is replaced.
+     The way back is the backup's `boot` and `userdata` images, written
+     the same way.
+4. Check display, touch, Wi-Fi and sound with the T550 device tree, over
+   ssh on USB (`user@172.16.42.1`).
 5. Cheip OS on top:
    - the aarch64 build (the Cortex-A53 baseline is in main already,
      [#123](https://github.com/cheipstudio-cmyk/cheip-os/pull/123));
