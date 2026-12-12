@@ -1,0 +1,33 @@
+# Cheip OS shell on the Galaxy Tab A 9.7 with S Pen (SM-P550), for the
+# postmarketOS base this port uses (generic qcom-msm8916, systemd).
+# The same job as system/cheip-shell.initd on the OpenRC phones: start
+# cheip-session as the tablet's user and start it again whenever it ends.
+[Unit]
+Description=Cheip OS shell
+After=systemd-user-sessions.service user@10000.service NetworkManager.service plymouth-quit.service
+Wants=user@10000.service
+# the text login on tty1 must not hold the screen; ordered after it, so it
+# has let go of tty1 before the start script opens it for the shell
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+# never give up: the session itself drops to the CPU renderer after two
+# quick crashes in a row
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=user
+Group=user
+SupplementaryGroups=video input audio tty
+WorkingDirectory=~
+# the shell keeps its memory in RAM (mlockall)
+LimitMEMLOCK=infinity
+ExecStartPre=+/usr/libexec/cheip/cheip-pre-gt5note10wifi user
+ExecStart=/usr/libexec/cheip/cheip-session
+StandardOutput=append:/var/log/cheip-shell.log
+StandardError=append:/var/log/cheip-shell.log
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

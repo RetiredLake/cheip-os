@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs as root before every start of cheip-shell.service: the part of
+# system/cheip-shell.initd's start_pre that this tablet needs. The shell
+# runs as the normal user, draws on DRM and reads evdev itself, with no
+# seat manager. None of the Lumia steps (boot files, charger limits).
+u="${1:-user}"
+uid=$(id -u "$u") || exit 1
+install -d -o "$u" -g "$u" -m 700 "/run/user/$uid"
+mkdir -p /var/lib/cheip
+# screen, touch, keys and the pen
+chmod 666 /dev/dri/card* /dev/input/event* /dev/tty0 /dev/tty1 2>/dev/null
+# brightness and the LEDs, set by the shell itself
+for f in /sys/class/backlight/*/brightness /sys/class/backlight/*/bl_power /sys/class/leds/*/brightness; do
+	[ -e "$f" ] && chown "$u" "$f" 2>/dev/null
+done
+printf '\033[2J\033[H\033[?25l' > /dev/tty1 2>/dev/null
+# Plymouth lets go of the screen; the shell's first frame replaces the logo
+command -v plymouth >/dev/null && plymouth quit --retain-splash 2>/dev/null
+exit 0

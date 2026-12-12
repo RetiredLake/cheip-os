@@ -1,0 +1,31 @@
+{
+  "name": "Samsung Galaxy Tab A 9.7 with S Pen (SM-P550)",
+  "codename": "samsung-gt5note10wifi",
+  "arch": "aarch64",
+  "pmos_device": "qcom-msm8916",
+  "status": "port",
+  "maintainer": "RetiredLake",
+  "works": [
+    "display",
+    "touch",
+    "gpu",
+    "wifi-scan",
+    "bluetooth",
+    "battery",
+    "usb",
+    "power-key",
+    "volume-keys",
+    "hall-sensor"
+  ],
+  "missing": [
+    "audio",
+    "s-pen",
+    "charging-status",
+    "rotation",
+    "camera",
+    "suspend",
+    "ota"
+  ],
+  "install": "emmc",
+  "notes": "APQ8016 (MSM8916, 4x Cortex-A53), 2 GB RAM, Adreno 306, 768x1024 9.7\" panel. lk2nd (main, 14de0e3, plus lk/cheip-sd.patch) in BOOT recognises the tablet by its bootloader (P550*) and starts the generic postmarketOS qcom-msm8916 image (kernel variant extlinux, systemd) from userdata with the mainline SM-T550 device tree; the P550 differs from the T550 only in its Wacom digitizer. Cheip OS goes on top of that image over ssh (deploy.sh): the release's aarch64 cheip-shell package and a systemd service, FemtoVG on the GPU at scale 1 (tablet layout). Audio needs the modem DSP, whose firmware service (rmtfs) would write the stock modemst1/modemst2/fsg partitions: not started. The S Pen needs a device tree with the Wacom W9000-series digitizer on I2C. No over-the-air updates yet: a newer release goes on with deploy.sh again."
+}

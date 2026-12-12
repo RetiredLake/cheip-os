@@ -318,8 +318,12 @@ the pen, but the mainline port does not need them.
 5. Cheip OS on top:
    - the aarch64 build (the Cortex-A53 baseline is in main already,
      [#123](https://github.com/cheipstudio-cmyk/cheip-os/pull/123));
-   - the shell on plain KMS (`linuxkms-skia-opengl`), because the `*-mdp`
-     backends write MSM8226 registers.
+   - the shell on plain KMS, never the `*-mdp` backends (they write
+     MSM8226 registers).
+   - Done on 12 December 2026 with the 0.6.42 release's aarch64 shell,
+     put on the running postmarketOS over ssh (`deploy.sh`, see the
+     README): `cheip-session` picks `linuxkms-femtovg` on the GPU by
+     itself.
 6. S Pen: the device tree and lk2nd patches above, trying `wacom_w9000`.
 7. Shared-system follow-ups, in separate pull requests: hide Phone and
    Messages when there is no modem (the Tab 3 8.0 fork has a version), and
