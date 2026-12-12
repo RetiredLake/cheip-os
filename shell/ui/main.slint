@@ -157,6 +157,16 @@ export component AppWindow inherits Window {
     // (the screen itself is turned by the backend, this is the animation)
     // hardware Back and Menu keys (Galaxy S4): as the navigation buttons
     public function hw-back() { rotwrap.go-back(); }
+    // hardware Home key: home from anywhere (an app, its info page, the
+    // shade, the recent apps), like the gesture; on the home already, back
+    // to its first page; on the lock screen it unlocks (the PIN pad when
+    // there is a PIN)
+    public function hw-home() {
+        if (Shell.screen == ScreenId.lock) { lock.unlock(); return; }
+        let at-home = Shell.screen == ScreenId.home && !Shell.app-open && !Shell.controls-open && !AppOpts.open && !Shell.folder-open && !Shell.searching && !Shell.edit-mode;
+        rotwrap.go-home();
+        if (at-home) { home.first-page(); }
+    }
     public function hw-recents() {
         Shell.controls-open = false;
         if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; }
@@ -418,6 +428,17 @@ export component AppWindow inherits Window {
         Shell.screen = ScreenId.switcher;
     }
 
+    // Home, the same for the gesture, the Home button and the Home key:
+    // every sheet and popup over the home or an app goes too
+    public function go-home() {
+        Shell.controls-open = false;
+        AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
+        Shell.close-app();
+        Shell.searching = false;
+        Shell.edit-mode = false;
+        Shell.screen = ScreenId.home;
+    }
+
     // Back: one step back inside the app first (a page, a folder, a viewer,
     // the previous web page); the app closes only from its first screen
     public function go-back() {
@@ -546,14 +567,7 @@ export component AppWindow inherits Window {
                         Shell.controls-open = false;
                         rotwrap.into-switcher();
                     } else if (d > (root.width > root.height ? 26px : 40px) || fling) {
-                        Shell.controls-open = false;
-                        // an app's info page over the home goes too
-                        // home: every sheet and popup over the home or an app goes too
-                        AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
-                        Shell.close-app();
-                        Shell.searching = false;
-                        Shell.edit-mode = false;
-                        Shell.screen = ScreenId.home;
+                        rotwrap.go-home();
                     }
                     Shell.close-drag = 0px;
                     parent.d = 0px;
@@ -583,13 +597,7 @@ export component AppWindow inherits Window {
                 kind: 1; height: 56px;
                 tint: Shell.app-open || Shell.controls-open ? Theme.on-surface : Style.wp-ink;
                 tap => {
-                    Shell.controls-open = false;
-                    // home: every sheet and popup over the home or an app goes too
-                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
-                    Shell.close-app();
-                    Shell.searching = false;
-                    Shell.edit-mode = false;
-                    Shell.screen = ScreenId.home;
+                    rotwrap.go-home();
                 }
             }
             NavKey {
@@ -618,13 +626,7 @@ export component AppWindow inherits Window {
                 kind: 1;
                 tint: Shell.app-open || Shell.controls-open ? Theme.on-surface : Style.wp-ink;
                 tap => {
-                    Shell.controls-open = false;
-                    // home: every sheet and popup over the home or an app goes too
-                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
-                    Shell.close-app();
-                    Shell.searching = false;
-                    Shell.edit-mode = false;
-                    Shell.screen = ScreenId.home;
+                    rotwrap.go-home();
                 }
             }
             NavKey {

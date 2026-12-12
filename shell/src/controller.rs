@@ -763,18 +763,15 @@ pub fn on_key(k: crate::keys::Key) {
         crate::keys::Key::VolumeUp => volume_step(&ui, &mut s, 1),
         crate::keys::Key::VolumeDown => volume_step(&ui, &mut s, -1),
         crate::keys::Key::Home => {
-            // Screen off: wake it like a short press of power
-            if s.screen_off {
-                drop(s);
-                on_key(crate::keys::Key::Power);
-                return;
-            }
+            // Screen off: wake it like a short press of power, then on to
+            // unlocking, as a phone with a Home key does
+            let off = s.screen_off;
             drop(s);
-            let g = ui.global::<Shell>();
-            g.set_controls_open(false);
-            if g.get_app_open() {
-                g.invoke_close_app();
+            if off {
+                on_key(crate::keys::Key::Power);
             }
+            // home from anywhere, the first home page, or unlock (main.slint)
+            ui.invoke_hw_home();
         }
         // Touch keys beside Home (Galaxy S4): they do not wake the screen,
         // a brush in the pocket must not turn it on
