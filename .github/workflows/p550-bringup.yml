@@ -5,8 +5,8 @@
 #   lk2nd:        devices/samsung-gt5note10wifi/build.sh -> lk2nd-msm8916.img
 #   pmos-console: plain postmarketOS (console UI) on the generic qcom-msm8916
 #                 device, the first milestone: it boots and ssh works over USB.
-#                 Login "user" with the password in the PMOS_PASSWORD
-#                 repository secret (set by the tablet's owner, never in git).
+#                 Login "user", password 147147 (the project's public first
+#                 password) unless a PMOS_PASSWORD repository secret is set.
 name: SM-P550 bring-up
 
 # On push to the port branch: a workflow can be started by hand only from the
@@ -45,12 +45,12 @@ jobs:
   pmos-console:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      # the project's first password, as in port-images.yml (public, only for
+      # this USB bring-up image: change it with passwd after the first login);
+      # a PMOS_PASSWORD repository secret replaces it
+      PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD || '147147' }}
     steps:
-      - name: Password
-        env:
-          PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD }}
-        run: |
-          test -n "$PMOS_PASSWORD" || { echo "::error::set the PMOS_PASSWORD repository secret first"; exit 1; }
       - name: pmbootstrap
         run: |
           sudo apt-get update -qq
@@ -61,8 +61,6 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           sudo modprobe loop || true
       - name: Image
-        env:
-          PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD }}
         run: |
           yes "" | pmbootstrap init || true
           WORK="$(pmbootstrap config work)"
