@@ -421,6 +421,13 @@ export component AppWindow inherits Window {
     // Back: one step back inside the app first (a page, a folder, a viewer,
     // the previous web page); the app closes only from its first screen
     public function go-back() {
+        // the setup screens cover everything, first start and Settings alike;
+        // their time zone list (full screen) closes first
+        if (Setup.show) {
+            if (Clock.city-picking && Clock.city-mode == 2) { Clock.city-picking = false; return; }
+            Setup.back();
+            return;
+        }
         if (Shell.folder-open && !Shell.app-open) { Shell.folder-open = false; return; }
         if (Shell.controls-open) { Shell.controls-open = false; return; }
         if (AppOpts.open) { AppOpts.open = false; return; }
