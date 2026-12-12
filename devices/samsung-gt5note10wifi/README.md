@@ -86,13 +86,22 @@ and `userdata` (the way back is to write those two images again).
 2. **First boot.** The tablet starts the postmarketOS text console. Over
    USB the computer gets an address on 172.16.42.x and
    `ssh user@172.16.42.1` works (password set when the image was built).
-3. **Cheip OS.** On the tablet, add the libraries the shell needs (with
-   the tablet on Wi-Fi, or with the packages copied from the computer):
+3. **Cheip OS.** On the tablet, add the libraries the shell and its apps
+   need (with the tablet on Wi-Fi, or with the packages copied from the
+   computer). `deploy.sh` unpacks the shell's package without its
+   dependencies, so they go on here; the modem's (rmtfs, ModemManager,
+   qmi-utils) stay off on purpose:
 
    ```sh
    sudo apk add libinput gstreamer gst-plugins-base doas bluez iio-sensor-proxy \
-       dtc alsa-utils python3
+       dtc alsa-utils python3 \
+       py3-gobject3 gtk4.0 webkit2gtk-6.0 \
+       gst-plugins-good gst-plugins-bad gst-libav bluez-alsa bluez-alsa-utils \
+       espeak-ng mupdf-tools iw yt-dlp nodejs gnome-keyring libcap-setcap
    ```
+
+   The second line is the browser (Cheip Web), the rest media formats,
+   Bluetooth audio, reading aloud, PDFs and the apps' helpers.
 
    Then on the computer, with the aarch64 `cheip-shell` package of a
    release (in the release's `dist-cheip-os-ota.tar`, under `aarch64/`):
@@ -111,7 +120,12 @@ Back to the text console: `sudo systemctl disable --now cheip-shell`.
 
 Display, GPU, touch (every edge), the speaker, Wi-Fi (scan; connecting
 not tried yet), Bluetooth, battery level, USB networking, power and volume
-keys, Home, Back and Recents, the cover sensor.
+keys, Home, Back and Recents, the cover sensor, the browser.
+
+The shell runs as a system service while its Wayland socket lives in
+`/run/user/10000`: `deploy.sh` turns on lingering for `user`, or systemd
+removes that folder when the last ssh login ends and apps (the browser)
+can no longer connect.
 
 Missing:
 
@@ -121,9 +135,18 @@ Missing:
 - **S Pen.** It needs a device tree with the Wacom digitizer on I2C
   (Samsung's tree: `wacom_i2c` at 0x56; `wacom_w9000` in mainline is the
   lead).
-- **Back in the setup screens**: the shell's Back key does not act there
-  yet, on any device.
-- **Charging status** (the battery reads "Unknown"), rotation (the
-  sensor is there, untested in the shell), camera and suspend.
+- **Shell fixes waiting for their pull requests** (each on its own branch
+  of the fork, tried together on `p550-shell-test`): Back in the setup
+  screens, the Home key from anywhere and on the lock screen, no gesture
+  bar with hardware keys, no flashlight without a flash, bigger tablet
+  icons that open only on the icon, the plugged-in state, and the I2C
+  scan that held the accelerometer's bus (no auto-rotate) for minutes
+  after each start.
+- **Charging status.** The MAX77849's fuel gauge works; its charger has
+  no mainline driver (the PMIC's own charger is off in Samsung's tree
+  too), so the battery reads "Unknown". The shell fix above shows
+  plugged in from the PMIC's USB detection.
+- **Camera** (SR200PC20 front, no mainline driver; the camera block is
+  off in the device tree), **Android** apps and suspend.
 - **Updates over the air.** The shell's files are not an apk package on
   this base yet; run `deploy.sh` again for a new release.

@@ -73,6 +73,10 @@ install -Dm755 cheip-dtb-gt5note10wifi /usr/libexec/cheip/cheip-dtb-gt5note10wif
 install -Dm755 cheip-dtb-hook.sh /etc/apk/commit_hooks.d/cheip-gt5note10wifi-dtb.sh
 /usr/libexec/cheip/cheip-dtb-gt5note10wifi
 systemd-hwdb update
+# the shell is a system service, but its Wayland socket and its apps' files
+# live in /run/user/<uid>: without lingering, systemd removes that folder
+# when the last ssh login of the user ends, and apps can no longer connect
+loginctl enable-linger user
 udevadm control --reload-rules
 udevadm trigger --action=change --subsystem-match=input
 systemctl daemon-reload
