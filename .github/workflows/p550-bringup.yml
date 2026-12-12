@@ -1,0 +1,85 @@
+# SM-P550 bring-up builds, for the fork RetiredLake/cheip-os only.
+# Not part of the device pull request: a port changes only devices/<codename>/,
+# so this file is dropped from that branch before it goes upstream.
+#
+#   lk2nd:        devices/samsung-gt5note10wifi/build.sh -> lk2nd-msm8916.img
+#   pmos-console: plain postmarketOS (console UI) on the generic qcom-msm8916
+#                 device, the first milestone: it boots and ssh works over USB.
+#                 Login "user" with the password in the PMOS_PASSWORD
+#                 repository secret (set by the tablet's owner, never in git).
+name: SM-P550 bring-up
+
+# On push to the port branch: a workflow can be started by hand only from the
+# default branch, and this file stays off main. Run again: gh run rerun <id>
+on:
+  push:
+    branches: [samsung-gt5note10wifi]
+    paths:
+      - "devices/samsung-gt5note10wifi/**"
+      - "lk/cheip-sd.patch"
+      - ".github/workflows/p550-bringup.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lk2nd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git make python3 gcc-arm-none-eabi device-tree-compiler libfdt-dev
+      - name: Build
+        run: CHEIP_OUT="$PWD/out" sh devices/samsung-gt5note10wifi/build.sh
+      - name: Checksums
+        run: cd out && sha256sum lk2nd-msm8916.img | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lk2nd-msm8916
+          path: out/
+          retention-days: 14
+
+  pmos-console:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Password
+        env:
+          PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD }}
+        run: |
+          test -n "$PMOS_PASSWORD" || { echo "::error::set the PMOS_PASSWORD repository secret first"; exit 1; }
+      - name: pmbootstrap
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
+          mkdir -p "$HOME/.local/bin"
+          ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sudo modprobe loop || true
+      - name: Image
+        env:
+          PMOS_PASSWORD: ${{ secrets.PMOS_PASSWORD }}
+        run: |
+          yes "" | pmbootstrap init || true
+          WORK="$(pmbootstrap config work)"
+          pmbootstrap config device qcom-msm8916
+          pmbootstrap config ui console
+          pmbootstrap config hostname p550
+          pmbootstrap -y install --password "$PMOS_PASSWORD" || { tail -n 150 "$WORK/log.txt"; exit 1; }
+          EXP="$(mktemp -d)"
+          pmbootstrap export "$EXP"
+          ls -la "$EXP"
+          mkdir -p out
+          # raw image: TWRP writes it to userdata as it is (adb push to the partition)
+          xz -T0 -6 -c "$(readlink -f "$EXP/qcom-msm8916.img")" > out/qcom-msm8916.img.xz
+          stat -L -c '%s %n' "$EXP/qcom-msm8916.img" | tee out/RAW-SIZE
+          cd out && sha256sum qcom-msm8916.img.xz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pmos-console-qcom-msm8916
+          path: out/
+          retention-days: 14
