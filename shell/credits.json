@@ -14,6 +14,7 @@
     { "who": "fkaramaliyev", "did": "Samsung Galaxy A70 port (in progress)", "apps": [] },
     { "who": "Eyad-Ayman", "did": "Samsung Galaxy Tab A 10.1 port (in progress)", "apps": [] },
     { "who": "vigkrisztian", "did": "Hungarian translation", "apps": [] },
-    { "who": "ro2342", "did": "Lumia 830 testing and reports", "apps": [] }
+    { "who": "ro2342", "did": "Lumia 830 testing and reports", "apps": [] },
+    { "who": "RetiredLake", "did": "Samsung Galaxy Tab A 9.7 with S Pen port" }
   ]
 }
