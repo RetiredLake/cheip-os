@@ -65,6 +65,8 @@ jobs:
           yes "" | pmbootstrap init || true
           WORK="$(pmbootstrap config work)"
           pmbootstrap config device qcom-msm8916
+          # the device's two variants: extlinux (lk2nd reads extlinux.conf) or efi
+          pmbootstrap config kernel extlinux
           pmbootstrap config ui console
           pmbootstrap config hostname p550
           pmbootstrap -y install --password "$PMOS_PASSWORD" || { tail -n 150 "$WORK/log.txt"; exit 1; }
