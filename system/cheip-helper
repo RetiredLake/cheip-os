@@ -836,23 +836,41 @@ case "${1:-}" in
 		;;
 	i2cscan)
 		# read only: which addresses answer on every I2C bus (finding the
-		# light sensor); kept for the phone report
+		# light sensor); kept for the phone report. Not when a light sensor
+		# has its driver already (illuminance, or colour intensity like the
+		# CM3323): there is nothing to find, and a blind read can jam a bus.
+		# On the Galaxy Tab A 9.7 a read at 0x11, beside the CM3323 at 0x10,
+		# waited 15 s and left bus 0 stuck until its controller was reset:
+		# the accelerometer there could not be read (no auto-rotate)
+		# (ls fails when either pattern finds nothing: count what it lists)
+		if ls -d /sys/bus/iio/devices/*/in_illuminance_* /sys/bus/iio/devices/*/in_intensity_* 2>/dev/null | grep -q .; then
+			echo "light sensor driver present: no scan" > /var/log/cheip-i2c.txt
+		else
 		python3 - > /var/log/cheip-i2c.txt 2>&1 <<'PY' || true
-import fcntl, os, glob
+import fcntl, os, glob, time
 for dev in sorted(glob.glob("/dev/i2c-*")):
     try:
         fd = os.open(dev, os.O_RDWR)
     except OSError as e:
-        print(dev, "no", e); continue
+        print(dev, "no", e, flush=True); continue
     found = []
+    slow = ""
     for a in range(0x08, 0x78):
+        t = time.monotonic()
         try:
+            # I2C_SLAVE refuses an address a driver holds: those are skipped
             fcntl.ioctl(fd, 0x0706, a); os.read(fd, 1); found.append(hex(a))
         except OSError:
             pass
-    print(dev, found)
+        # a controller this slow to give up on an empty address holds the
+        # bus away from its drivers: leave this bus
+        if time.monotonic() - t > 0.3:
+            slow = " (stopped at %s: too slow)" % hex(a)
+            break
+    print(dev, found, slow, flush=True)
     os.close(fd)
 PY
+		fi
 		cat /var/log/cheip-i2c.txt
 		;;
 	overclock)
