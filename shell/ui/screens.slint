@@ -772,7 +772,10 @@ export component HomeScreen inherits Rectangle {
     property <length> col-w: root.gw / root.cols;
     property <length> row-h: root.land ? max(80px, root.base-icon + 28px) : max(96px, root.base-icon + 40px);
     // fewer columns, bigger icons
-    property <length> base-icon: (root.land ? (root.pcols == 2 ? 62px : root.pcols == 3 ? 56px : 50px) : root.cols == 2 ? 84px : root.cols == 3 ? 66px : 56px) * (Style.icon-size == 0 ? 0.9 : Style.icon-size == 2 ? 1.1 : 1);
+    // a tablet (the short side 600 px or more): the icons grow with their
+    // cell. A phone-sized icon sat small in a cell three times its width
+    property <bool> tab: min(root.width, root.height) >= 600px;
+    property <length> base-icon: (root.tab ? max(root.land ? 50px : 56px, min(84px, root.col-w * 0.42)) : root.land ? (root.pcols == 2 ? 62px : root.pcols == 3 ? 56px : 50px) : root.cols == 2 ? 84px : root.cols == 3 ? 66px : 56px) * (Style.icon-size == 0 ? 0.9 : Style.icon-size == 2 ? 1.1 : 1);
     // the icon shrinks to fit its cell (rows chosen in Settings on a small
     // screen): icon, label and gaps always whole, nothing cut
     property <length> icon: max(28px, min(root.base-icon, root.row-step - (Style.labels ? 34px : 16px), root.col-w - 20px));
@@ -875,6 +878,14 @@ export component HomeScreen inherits Rectangle {
     pure function local-of(s: int) -> int {
         let p = root.page-of(s);
         return p == root.wp ? s - root.before + root.wrows * root.cols : s - root.start-of(p);
+    }
+    // a tap opens an app on its icon or its name, not anywhere in its cell:
+    // on a tablet the cell is far wider than the icon, and its empty part
+    // took a swipe that lifted for a moment as a tap on that app
+    pure function on-icon(s: int, x: length, y: length) -> bool {
+        let ix = root.slot-x(s);
+        let iy = root.slot-y(s);
+        return x >= ix - 16px && x <= ix + root.icon + 16px && y >= iy - 12px && y <= iy + root.icon + (Style.labels ? 30px : 12px);
     }
     pure function index-at(x: length, y: length) -> int {
         if (x < 0 || y < 0) { return -1; }
@@ -1149,12 +1160,12 @@ export component HomeScreen inherits Rectangle {
                         root.ask-app = Shell.apps[root.press-index];
                         root.asking = true;
                     } else if (!root.long-fired && !root.moved-far && ev.kind == PointerEventKind.up) {
-                        if (root.press-index >= 0 && Shell.apps[root.press-index].folder) {
+                        if (root.press-index >= 0 && Shell.apps[root.press-index].folder && root.on-icon(root.press-index, self.pressed-x, self.pressed-y)) {
                             // the card grows out of this icon
                             root.fox = grid.absolute-position.x - root.absolute-position.x + root.slot-x(root.press-index) + root.icon / 2;
                             root.foy = grid.absolute-position.y - root.absolute-position.y + root.slot-y(root.press-index) + root.icon / 2;
                             Shell.open-folder(Shell.apps[root.press-index].id);
-                        } else if (root.press-index >= 0 && !Shell.edit-mode) {
+                        } else if (root.press-index >= 0 && !Shell.edit-mode && root.on-icon(root.press-index, self.pressed-x, self.pressed-y)) {
                             Shell.open-app(Shell.apps[root.press-index].id,
                                 grid.absolute-position.x + root.slot-x(root.press-index),
                                 grid.absolute-position.y + root.slot-y(root.press-index), root.icon);
