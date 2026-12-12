@@ -1,0 +1,23 @@
+#!/bin/sh
+# Galaxy Tab A 9.7 with S Pen (SM-P550): keeps sound without the modem DSP
+# in the device tree lk2nd starts (/boot/msm8916-samsung-gt510.dtb).
+#
+# A kernel update (boot-deploy) copies the stock tree back, whose sound
+# card needs QDSP6 in the modem (see dtb-sound-lpass.py). This converts it
+# again, with dtc, and keeps the stock one next to it as .orig. Runs after
+# every apk transaction (commit hook) and does nothing when the tree is
+# already converted.
+B=/boot/msm8916-samsung-gt510.dtb
+[ -f "$B" ] || exit 0
+grep -qa 'qcom,msm8916-qdsp6-sndcard' "$B" || exit 0
+command -v dtc >/dev/null && command -v python3 >/dev/null || { echo "cheip-dtb: dtc or python3 missing, sound stays off" >&2; exit 0; }
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+dtc -q -I dtb -O dts -o "$T/in.dts" "$B" \
+	&& python3 /usr/libexec/cheip/dtb-sound-lpass.py "$T/in.dts" "$T/out.dts" >/dev/null \
+	&& dtc -q -I dts -O dtb -o "$T/out.dtb" "$T/out.dts" \
+	&& dtc -q -I dtb -O dts -o /dev/null "$T/out.dtb" \
+	|| { echo "cheip-dtb: conversion failed, the stock tree stays" >&2; exit 0; }
+cp "$B" "$B.orig"
+cp "$T/out.dtb" "$B.new" && sync && mv "$B.new" "$B" && sync
+echo "cheip-dtb: sound without the modem DSP put back in $B"

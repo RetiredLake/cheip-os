@@ -1,0 +1,14 @@
+# SM-P550: Samsung's touch controller layout (31 touch lines, keys on
+# line 31), set in the controller's RAM at every boot before the shell.
+[Unit]
+Description=Touch controller layout for the Galaxy Tab A 9.7 with S Pen
+Before=cheip-shell.service
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/cheip/cheip-touch-gt5note10wifi
+
+[Install]
+WantedBy=multi-user.target

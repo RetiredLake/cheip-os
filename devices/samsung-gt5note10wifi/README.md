@@ -22,6 +22,47 @@ Codename `gt5note10wifi`, APQ8016 (MSM8916), 2 GB RAM, Adreno 306,
 Stock partitions stay as they are: nothing here writes the bootloader,
 `efs`, `modemst1`/`modemst2`/`fsg` or `persist`.
 
+## Sound without the modem
+
+The mainline device tree plays sound through QDSP6, a DSP inside the
+modem. The modem only starts with `rmtfs`, which writes the stock
+`modemst1`/`modemst2`/`fsg` partitions. MSM8916 can also drive its audio
+interfaces (LPASS) from Linux directly, as the DragonBoard 410c does, so
+`files/dtb-sound-lpass.py` turns the sound card into that kind:
+
+- Quaternary MI2S → MAX98357A amplifier: the speaker (card device 2);
+- Primary MI2S → PM8916 codec: headphones and earpiece (device 0);
+- Tertiary MI2S ← PM8916 codec: the microphones (device 1).
+
+`files/cheip-dtb-gt5note10wifi` converts `/boot/msm8916-samsung-gt510.dtb`
+(the tree lk2nd starts) and keeps the stock one as `.orig`. An apk commit
+hook runs it again after every package change, since a kernel update copies
+the stock tree back. `files/asound.conf` makes the speaker the default
+output, with a software "Master" volume (the amplifier has none), which the
+shell's volume keys and slider set.
+
+## Touch and keys
+
+- **Controller layout.** The Atmel mXT1664T's stored configuration
+  (`0209_BR#2`) uses 28 of its X lines and puts the touch keys on line 28.
+  Samsung's kernel rewrites it at every boot: 31 × 45 lines
+  (`mxts,tsp_coord` in Samsung's P550 device tree) and the keys on line 31.
+  With 28 lines the left tenth of the screen got no touches and Back and
+  Recents sent nothing. `files/cheip-touch-gt5note10wifi` (a systemd
+  service, before the shell) sets the same two values, in the controller's
+  RAM only: nothing is saved to it, and a power cycle brings its own
+  configuration back.
+- **Calibration.** Positions come out turned 180 degrees (TWRP shows the
+  same). `files/90-cheip-gt5note10wifi.rules` maps them back in libinput,
+  with a matrix fitted from taps on nine targets: every tap within 9 px,
+  every edge reachable but the top 9 px.
+- **Home** reaches Linux as `KEY_HOMEPAGE`; the shell's Home (go home,
+  wake the screen) is `KEY_HOME`. `files/61-cheip-gt5note10wifi.hwdb`
+  remaps it.
+- **Checking touch**: `tools/touch-trace.py` draws a line wherever a finger
+  goes, mapped the way libinput maps it for the shell (stop the shell
+  first; it ends by itself after 100 s).
+
 ## Install
 
 You need TWRP on the tablet, adb on the computer, and a backup of `boot`
@@ -49,7 +90,8 @@ and `userdata` (the way back is to write those two images again).
    the tablet on Wi-Fi, or with the packages copied from the computer):
 
    ```sh
-   sudo apk add libinput gstreamer gst-plugins-base doas bluez iio-sensor-proxy
+   sudo apk add libinput gstreamer gst-plugins-base doas bluez iio-sensor-proxy \
+       dtc alsa-utils python3
    ```
 
    Then on the computer, with the aarch64 `cheip-shell` package of a
@@ -60,23 +102,27 @@ and `userdata` (the way back is to write those two images again).
    ```
 
    The welcome screen of Cheip OS appears within a few seconds and comes
-   back at every start. A newer release goes on the same way.
+   back at every start. Sound starts after the next reboot (the device
+   tree changes). A newer release goes on the same way.
 
 Back to the text console: `sudo systemctl disable --now cheip-shell`.
 
 ## What works
 
-Display, GPU, touch, Wi-Fi (scan; connecting not tried yet), Bluetooth,
-battery level, USB networking, power and volume keys, the cover sensor.
+Display, GPU, touch (every edge), the speaker, Wi-Fi (scan; connecting
+not tried yet), Bluetooth, battery level, USB networking, power and volume
+keys, Home, Back and Recents, the cover sensor.
 
 Missing:
 
-- **Sound.** It needs the modem's DSP. The service that serves its
-  firmware (`rmtfs`) writes the stock `modemst1`/`modemst2`/`fsg`
-  partitions, so it does not run. The plan is to serve copies kept in
-  files instead.
-- **S Pen.** It needs a device tree with the Wacom W9000-series digitizer
-  on I2C (`wacom_w9000` in mainline).
+- **Headphones and microphones.** They are on the sound card, but the
+  codec's mixer paths are not set and nothing switches to the headphones
+  when they are plugged in yet.
+- **S Pen.** It needs a device tree with the Wacom digitizer on I2C
+  (Samsung's tree: `wacom_i2c` at 0x56; `wacom_w9000` in mainline is the
+  lead).
+- **Back in the setup screens**: the shell's Back key does not act there
+  yet, on any device.
 - **Charging status** (the battery reads "Unknown"), rotation (the
   sensor is there, untested in the shell), camera and suspend.
 - **Updates over the air.** The shell's files are not an apk package on

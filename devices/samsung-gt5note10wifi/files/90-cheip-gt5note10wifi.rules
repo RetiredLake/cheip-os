@@ -1,0 +1,8 @@
+# Galaxy Tab A 9.7 with S Pen (SM-P550): the touchscreen reports positions
+# turned 180 degrees from the panel (TWRP, on Samsung's own kernel, shows
+# the same). libinput maps them back. Measured on 12/12/2026 from taps on
+# nine targets (10%, 50% and 90% across and down), with the controller on
+# Samsung's 31 touch lines (cheip-touch-gt5note10wifi); every tap lands
+# within 9 px of its target and touches reach every edge but the top 9 px:
+#   x' = 1.0250 - 1.0219 x,  y' = 0.9978 - 0.9887 y   (x, y from 0 to 1)
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Atmel maXTouch Touchscreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="-1.0219 0 1.0250 0 -0.9887 0.9978"

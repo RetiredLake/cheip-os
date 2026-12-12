@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Galaxy Tab A 9.7 with S Pen (SM-P550): the touch controller layout
+Samsung's own driver sets at every boot.
+
+The Atmel mXT1664T keeps a configuration in its memory (here "0209_BR#2")
+that uses 28 of its 32 X lines for the screen and puts the touch keys on
+line 28. Samsung's kernel rewrites it at boot: the P550's device tree says
+31 X lines by 45 Y lines (mxts,tsp_coord = <0x1f 0x2d ...>). With 28 lines
+the left tenth of the screen gets no touches and Back/Recents send
+nothing. This sets, in the controller's RAM only:
+
+    T100 (touchscreen) XSIZE 28 -> 31: touches reach the left edge;
+    T15 (key array) XORIGIN 28 -> 31: Back and Recents report.
+
+Nothing is saved to the controller's memory (no backup command): a power
+cycle brings its own configuration back, and this runs again at every
+boot. It writes only after checking the chip (family 164, variant 19) and
+that both values are the expected 28 (or already 31).
+"""
+import ctypes
+import fcntl
+import glob
+import os
+import sys
+import time
+
+ADDR = 0x4A
+T15_XORIGIN, T100_XSIZE = 1, 9
+WANT = 31
+STOCK = 28
+
+
+class Msg(ctypes.Structure):
+    _fields_ = [("addr", ctypes.c_uint16), ("flags", ctypes.c_uint16), ("len", ctypes.c_uint16), ("buf", ctypes.c_void_p)]
+
+
+class RdWr(ctypes.Structure):
+    _fields_ = [("msgs", ctypes.c_void_p), ("nmsgs", ctypes.c_uint32)]
+
+
+def bus_number():
+    # the bus the kernel's maXTouch driver found the chip on
+    for _ in range(20):
+        for d in glob.glob("/sys/bus/i2c/drivers/atmel_mxt_ts/*-004a"):
+            return int(os.path.basename(d).split("-")[0])
+        time.sleep(0.5)
+    sys.exit("no maXTouch controller at 0x4a")
+
+
+os.system("modprobe i2c-dev 2>/dev/null")
+bus = bus_number()
+for _ in range(20):
+    if os.path.exists(f"/dev/i2c-{bus}"):
+        break
+    time.sleep(0.25)
+fd = os.open(f"/dev/i2c-{bus}", os.O_RDWR)
+
+
+def xfer(msgs):
+    arr = (Msg * len(msgs))(*msgs)
+    fcntl.ioctl(fd, 0x0707, RdWr(ctypes.addressof(arr), len(msgs)))  # I2C_RDWR
+
+
+def read(reg, n):
+    a = (ctypes.c_uint8 * 2)(reg & 0xFF, reg >> 8)
+    b = (ctypes.c_uint8 * n)()
+    xfer([Msg(ADDR, 0, 2, ctypes.addressof(a)), Msg(ADDR, 1, n, ctypes.addressof(b))])
+    return list(b)
+
+
+def write(reg, data):
+    w = (ctypes.c_uint8 * (2 + len(data)))(reg & 0xFF, reg >> 8, *data)
+    xfer([Msg(ADDR, 0, len(w), ctypes.addressof(w))])
+
+
+info = read(0, 7)
+if info[0] != 164 or info[1] != 19:
+    sys.exit(f"unexpected controller (family {info[0]}, variant {info[1]}): nothing changed")
+tab = read(7, 6 * info[6])
+objs = {tab[i]: tab[i + 1] | tab[i + 2] << 8 for i in range(0, len(tab), 6)}
+if not {6, 15, 100} <= objs.keys():
+    sys.exit("T6, T15 or T100 missing: nothing changed")
+spots = {"T100 XSIZE": objs[100] + T100_XSIZE, "T15 XORIGIN": objs[15] + T15_XORIGIN}
+now = {k: read(a, 1)[0] for k, a in spots.items()}
+if any(v not in (STOCK, WANT) for v in now.values()):
+    sys.exit(f"unexpected values {now}: nothing changed")
+changed = False
+for k, a in spots.items():
+    if now[k] != WANT:
+        write(a, [WANT])
+        if read(a, 1)[0] != WANT:
+            sys.exit(f"{k}: write did not stick")
+        changed = True
+if changed:
+    write(objs[6] + 2, [1])  # T6 CALIBRATE: re-baseline with the new lines
+print("touch layout: " + ", ".join(f"{k} {now[k]} -> {WANT}" for k in spots))

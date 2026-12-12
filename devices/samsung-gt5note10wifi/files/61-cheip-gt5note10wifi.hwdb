@@ -1,0 +1,6 @@
+# Galaxy Tab A 9.7 with S Pen (SM-P550): the Home button reaches Linux as
+# KEY_HOMEPAGE (the mainline SM-T550 device tree). The shell's Home (go
+# home, wake the screen) is KEY_HOME. Scancode 1 of the gpio-keys device
+# (0 is Volume up).
+evdev:name:GPIO Buttons:*
+ KEYBOARD_KEY_1=home

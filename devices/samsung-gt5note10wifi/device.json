@@ -9,16 +9,20 @@
     "display",
     "touch",
     "gpu",
+    "audio-speaker",
     "wifi-scan",
     "bluetooth",
     "battery",
     "usb",
     "power-key",
     "volume-keys",
+    "home-key",
+    "touch-keys",
     "hall-sensor"
   ],
   "missing": [
-    "audio",
+    "audio-headphones",
+    "microphone",
     "s-pen",
     "charging-status",
     "rotation",
@@ -27,5 +31,5 @@
     "ota"
   ],
   "install": "emmc",
-  "notes": "APQ8016 (MSM8916, 4x Cortex-A53), 2 GB RAM, Adreno 306, 768x1024 9.7\" panel. lk2nd (main, 14de0e3, plus lk/cheip-sd.patch) in BOOT recognises the tablet by its bootloader (P550*) and starts the generic postmarketOS qcom-msm8916 image (kernel variant extlinux, systemd) from userdata with the mainline SM-T550 device tree; the P550 differs from the T550 only in its Wacom digitizer. Cheip OS goes on top of that image over ssh (deploy.sh): the release's aarch64 cheip-shell package and a systemd service, FemtoVG on the GPU at scale 1 (tablet layout). Audio needs the modem DSP, whose firmware service (rmtfs) would write the stock modemst1/modemst2/fsg partitions: not started. The S Pen needs a device tree with the Wacom W9000-series digitizer on I2C. No over-the-air updates yet: a newer release goes on with deploy.sh again."
+  "notes": "APQ8016 (MSM8916, 4x Cortex-A53), 2 GB RAM, Adreno 306, 768x1024 9.7\" panel. lk2nd (main, 14de0e3, plus lk/cheip-sd.patch) in BOOT recognises the tablet by its bootloader (P550*) and starts the generic postmarketOS qcom-msm8916 image (kernel variant extlinux, systemd) from userdata with the mainline SM-T550 device tree. Cheip OS goes on top over ssh (deploy.sh): the release's aarch64 cheip-shell package and a systemd service, FemtoVG on the GPU at scale 1 (tablet layout). Sound without the modem DSP: the device tree's QDSP6 sound card is turned into an LPASS one (dtb-sound-lpass.py, re-applied after kernel updates), so rmtfs never runs and the stock modem partitions stay untouched; the speaker (MAX98357A) is the default output with a software Master volume. Touch: the controller's stored configuration uses 28 X lines and puts the touch keys on line 28; Samsung's kernel sets 31 lines (mxts,tsp_coord) and keys on line 31 at every boot, and so does cheip-touch-gt5note10wifi (controller RAM only); positions come out turned 180 degrees and are calibrated in libinput (9-point fit, within 9 px). Home reaches Linux as KEY_HOMEPAGE and is remapped to KEY_HOME (hwdb). Headphones and microphones are on the card (Primary and Tertiary MI2S) but not routed or tried yet. The S Pen needs a device tree with the Wacom digitizer (wacom_i2c at 0x56 in Samsung's tree). No over-the-air updates yet: a newer release goes on with deploy.sh again."
 }

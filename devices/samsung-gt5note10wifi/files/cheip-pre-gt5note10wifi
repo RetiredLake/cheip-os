@@ -13,6 +13,14 @@ chmod 666 /dev/dri/card* /dev/input/event* /dev/tty0 /dev/tty1 2>/dev/null
 for f in /sys/class/backlight/*/brightness /sys/class/backlight/*/bl_power /sys/class/leds/*/brightness; do
 	[ -e "$f" ] && chown "$u" "$f" 2>/dev/null
 done
+# Sound: "Master" (the speaker's software volume, /etc/asound.conf) exists
+# only once the speaker has been opened. Without it the shell would pick
+# the codec's "RX3 Digital" and turn the wrong path. A tenth of a second
+# of silence creates it; a new one starts at 60%
+if ! amixer -q sget Master >/dev/null 2>&1; then
+	timeout 3 aplay -q -D default -s 4800 -f S16_LE -r 48000 -c 2 /dev/zero 2>/dev/null
+	amixer -q sset Master 60% 2>/dev/null
+fi
 printf '\033[2J\033[H\033[?25l' > /dev/tty1 2>/dev/null
 # Plymouth lets go of the screen; the shell's first frame replaces the logo
 command -v plymouth >/dev/null && plymouth quit --retain-splash 2>/dev/null

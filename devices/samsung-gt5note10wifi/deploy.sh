@@ -8,11 +8,17 @@
 # release's dist-cheip-os-ota.tar under aarch64/. The tablet checks its
 # signature against the Cheip OS public key (keys/cheip-os.rsa.pub).
 #
-# Only files in the Linux root file system change: the shell's own files,
-# this folder's systemd service, and /var/lib/cheip/shell.env. Nothing in
-# /boot, no partition, no bootloader. The shell package's OpenRC services,
-# Lumia firmware and Lumia modules stay out, and so does its modprobe file
-# (it blacklists msm, which drives this tablet's screen).
+# What changes on the tablet:
+# - the shell's own files, from the package; its OpenRC services, Lumia
+#   firmware and modules stay out, and so does its modprobe file (it
+#   blacklists msm, which drives this tablet's screen);
+# - this folder's files/: the systemd service, touch calibration and
+#   controller layout, the Home key, sound (asound.conf);
+# - /boot/msm8916-samsung-gt510.dtb: sound without the modem DSP
+#   (dtb-sound-lpass.py), the stock tree kept next to it as .orig, and an
+#   apk hook that converts it again after a kernel update. In effect from
+#   the next start.
+# No partition is written, nothing outside userdata.
 #
 # Back to the text console: sudo systemctl disable --now cheip-shell
 set -eu
@@ -27,7 +33,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$APK" "$STAGE/cheip-shell.apk"
 cp "$ROOT/keys/cheip-os.rsa.pub" "$STAGE/"
-cp "$HERE/files/cheip-shell.service" "$HERE/files/cheip-pre-gt5note10wifi" "$HERE/files/shell.env" "$STAGE/"
+cp "$HERE"/files/* "$STAGE/"
 
 # what runs on the tablet, as root
 cat > "$STAGE/install.sh" <<'EOF'
@@ -35,6 +41,9 @@ D=/tmp/cheip-deploy
 grep -qa 'samsung,gt510' /proc/device-tree/compatible || { echo "not a Galaxy Tab A 9.7 (samsung,gt510)"; exit 1; }
 [ "$(uname -m)" = aarch64 ] || { echo "not aarch64"; exit 1; }
 [ -d /run/systemd/system ] || { echo "this base does not run systemd"; exit 1; }
+missing=""
+for c in python3 dtc aplay amixer doas libinput; do command -v $c >/dev/null || missing="$missing $c"; done
+[ -z "$missing" ] || { echo "missing on the tablet:$missing (see the README: apk add ...)"; exit 1; }
 # the Cheip OS key, as postmarketos-ui-cheip installs it, so apk checks the package
 [ -e /etc/apk/keys/cheip-os.rsa.pub ] || install -m644 "$D/cheip-os.rsa.pub" /etc/apk/keys/cheip-os.rsa.pub
 rm -rf "$D/x" && mkdir "$D/x"
@@ -44,19 +53,36 @@ cd "$D/x"
 find usr/bin usr/libexec usr/share usr/lib/udev/rules.d/90-cheip.rules \
 	etc/doas.d/cheip.conf etc/NetworkManager/conf.d/cheip-wifi.conf ! -type d > "$D/files.txt"
 tar -cf - -T "$D/files.txt" | tar -C / -xf -
-install -Dm644 "$D/cheip-shell.service" /etc/systemd/system/cheip-shell.service
-install -Dm755 "$D/cheip-pre-gt5note10wifi" /usr/libexec/cheip/cheip-pre-gt5note10wifi
-install -Dm644 "$D/shell.env" /var/lib/cheip/shell.env
 mkdir -p /var/lib/cheip
 sed 's|^|/|' "$D/files.txt" > /var/lib/cheip/deployed-files.txt
 grep -m1 '^pkgver' "$D/x/.PKGINFO" 2>/dev/null > /var/lib/cheip/deployed-version || true
+cd "$D"
+# the shell as a systemd service
+install -Dm644 cheip-shell.service /etc/systemd/system/cheip-shell.service
+install -Dm755 cheip-pre-gt5note10wifi /usr/libexec/cheip/cheip-pre-gt5note10wifi
+install -Dm644 shell.env /var/lib/cheip/shell.env
+# touch: the controller layout at every boot, the calibration; Home key
+install -Dm755 cheip-touch-gt5note10wifi /usr/libexec/cheip/cheip-touch-gt5note10wifi
+install -Dm644 cheip-touch-gt5note10wifi.service /etc/systemd/system/cheip-touch-gt5note10wifi.service
+install -Dm644 90-cheip-gt5note10wifi.rules /usr/lib/udev/rules.d/90-cheip-gt5note10wifi.rules
+install -Dm644 61-cheip-gt5note10wifi.hwdb /etc/udev/hwdb.d/61-cheip-gt5note10wifi.hwdb
+# sound: the speaker as the default output, the device tree without the DSP
+install -Dm644 asound.conf /etc/asound.conf
+install -Dm755 dtb-sound-lpass.py /usr/libexec/cheip/dtb-sound-lpass.py
+install -Dm755 cheip-dtb-gt5note10wifi /usr/libexec/cheip/cheip-dtb-gt5note10wifi
+install -Dm755 cheip-dtb-hook.sh /etc/apk/commit_hooks.d/cheip-gt5note10wifi-dtb.sh
+/usr/libexec/cheip/cheip-dtb-gt5note10wifi
+systemd-hwdb update
 udevadm control --reload-rules
+udevadm trigger --action=change --subsystem-match=input
 systemctl daemon-reload
-systemctl enable cheip-shell.service
+systemctl enable cheip-touch-gt5note10wifi.service cheip-shell.service
+systemctl restart cheip-touch-gt5note10wifi.service
 systemctl restart cheip-shell.service
 cd /
 rm -rf "$D"
 echo "Cheip OS shell started: log in /var/log/cheip-shell.log"
+echo "Sound starts working after the next reboot, if the device tree was converted above."
 EOF
 
 echo "Copying to $HOST..."
