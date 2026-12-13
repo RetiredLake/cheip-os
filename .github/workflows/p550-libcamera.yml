@@ -43,7 +43,7 @@ jobs:
             grep -nE "^pkgrel=|\.patch" APKBUILD
             mkdir -p /packages
             chown -R builder /aports /packages
-            su builder -c "abuild-keygen -a -n && abuild checksum && abuild -r -P /packages"
+            su builder -c "abuild-keygen -a -i -n &&abuild checksum && abuild -r -P /packages"
             mkdir -p /w/out
             find /packages -name "*.apk" | grep -vE "dbg|dev|doc|qcam|py3-" \
               | xargs -I{} cp {} /w/out/
