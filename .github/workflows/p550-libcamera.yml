@@ -41,7 +41,8 @@ jobs:
             awk "{print} /^source=/{print \"\t0001-simple-yuv-sensors.patch\"}" APKBUILD > A
             mv A APKBUILD
             grep -nE "^pkgrel=|\.patch" APKBUILD
-            chown -R builder /aports
+            mkdir -p /packages
+            chown -R builder /aports /packages
             su builder -c "abuild-keygen -a -n && abuild checksum && abuild -r -P /packages"
             mkdir -p /w/out
             find /packages -name "*.apk" | grep -vE "dbg|dev|doc|qcam|py3-" \
