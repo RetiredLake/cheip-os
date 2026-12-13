@@ -3244,6 +3244,17 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 }
             }
         }
+        // Wi-Fi or Bluetooth turned on (or off) in airplane mode: so at the
+        // next start too. Airplane mode turned on again blocks all of them
+        if matches!(id.as_str(), "wifi" | "bt") && s.toggle_on("airplane") {
+            let on = s.toggle_on(id.as_str());
+            s.store.data.prefs.insert(format!("air_{}", id.as_str()), if on { "1" } else { "0" }.into());
+            s.store.save();
+        }
+        if id.as_str() == "airplane" {
+            s.store.data.prefs.remove("air_wifi");
+            s.store.data.prefs.remove("air_bt");
+        }
         // Do Not Disturb, Bluetooth, mobile data, airplane: as you left them
         if matches!(id.as_str(), "dnd" | "bt" | "dati" | "airplane" | "gps") {
             let on = s.toggle_on(id.as_str());
@@ -4258,10 +4269,21 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 sys::set_brightness(b);
             }
         }
-        let saved: Vec<(String, bool)> = ["dnd", "bt", "dati", "airplane", "gps"]
+        let mut saved: Vec<(String, bool)> = ["dnd", "bt", "dati", "airplane", "gps"]
             .iter()
             .filter_map(|t| s.store.data.prefs.get(&format!("t_{t}")).map(|v| (t.to_string(), v == "1")))
             .collect();
+        // airplane mode: the radios turned on again in it (air_wifi, air_bt)
+        let airplane = saved.iter().any(|(id, on)| id == "airplane" && *on);
+        let air_on = |r: &str| s.store.data.prefs.get(&format!("air_{r}")).is_some_and(|v| v == "1");
+        let (air_wifi, air_bt) = (airplane && air_on("wifi"), airplane && air_on("bt"));
+        if airplane {
+            for (id, on) in saved.iter_mut() {
+                if id == "bt" {
+                    *on = air_bt;
+                }
+            }
+        }
         let live = s.live;
         drop(s);
         if let Ok(mut s) = st.try_borrow_mut() {
@@ -4275,11 +4297,24 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         if live {
             for (id, on) in saved {
                 match id.as_str() {
-                    "bt" => sys::radio("bluetooth", on),
+                    // in airplane mode Bluetooth follows the block (below)
+                    "bt" if !airplane => sys::radio("bluetooth", on),
                     "dati" => sys::radio("wwan", on),
                     "airplane" if on => {
                         crate::modem::AIRPLANE.store(true, std::sync::atomic::Ordering::Relaxed);
-                        sys::radio("all", false)
+                        // every radio off, then on again those the person
+                        // turned on in airplane mode: in this order, one
+                        // thread (Wi-Fi blocked again at every start lost
+                        // the network the person had brought back)
+                        std::thread::spawn(move || {
+                            sys::helper(&["airplane", "on"]);
+                            if air_wifi {
+                                sys::radio("wifi", true);
+                            }
+                            if air_bt {
+                                sys::radio("bluetooth", true);
+                            }
+                        });
                     }
                     "gps" if on => {
                         std::thread::spawn(|| {
