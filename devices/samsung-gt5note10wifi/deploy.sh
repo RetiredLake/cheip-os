@@ -15,10 +15,10 @@
 # - this folder's files/: the systemd service, touch calibration and
 #   controller layout, the Home key, sound (asound.conf);
 # - /boot/msm8916-samsung-gt510.dtb: sound without the modem DSP
-#   (dtb-sound-lpass.py) and the S Pen's I2C bus (dtb-spen.py), the stock
-#   tree kept next to it as .orig, and an
+#   (dtb-sound-lpass.py), the S Pen's I2C bus (dtb-spen.py) and the front
+#   camera (dtb-camera.py), the stock tree kept next to it as .orig, and an
 #   apk hook that converts it again after a kernel update. In effect from
-#   the next start.
+#   the next start. The camera's driver and libcamera: camera/install-camera.sh
 # No partition is written, nothing outside userdata.
 #
 # Back to the text console: sudo systemctl disable --now cheip-shell
@@ -76,10 +76,11 @@ install -Dm644 cheip-touch-gt5note10wifi.service /etc/systemd/system/cheip-touch
 install -Dm644 90-cheip-gt5note10wifi.rules /usr/lib/udev/rules.d/90-cheip-gt5note10wifi.rules
 install -Dm644 61-cheip-gt5note10wifi.hwdb /etc/udev/hwdb.d/61-cheip-gt5note10wifi.hwdb
 # sound: the speaker as the default output; the device tree without the
-# DSP and with the S Pen's I2C bus
+# DSP, with the S Pen's I2C bus and the front camera
 install -Dm644 asound.conf /etc/asound.conf
 install -Dm755 dtb-sound-lpass.py /usr/libexec/cheip/dtb-sound-lpass.py
 install -Dm755 dtb-spen.py /usr/libexec/cheip/dtb-spen.py
+install -Dm755 dtb-camera.py /usr/libexec/cheip/dtb-camera.py
 install -Dm755 cheip-dtb-gt5note10wifi /usr/libexec/cheip/cheip-dtb-gt5note10wifi
 install -Dm755 cheip-dtb-hook.sh /etc/apk/commit_hooks.d/cheip-gt5note10wifi-dtb.sh
 /usr/libexec/cheip/cheip-dtb-gt5note10wifi

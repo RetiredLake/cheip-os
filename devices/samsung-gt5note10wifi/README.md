@@ -84,6 +84,44 @@ calibration. While the pen is in range the touchscreen is held
 (EVIOCGRAB), so a hand resting on the glass does not touch. Hover,
 pressure and the side button are not used yet.
 
+## Front camera
+
+The front camera is a SiliconFile SR200PC20M: 2 Mpx with its own image
+processor, YUV over one MIPI lane, on the camera I2C bus (CCI) at 0x20
+(chip id 0xb4). From Samsung's own tree: CSI PHY 1, MCLK1 on GPIO 27,
+reset GPIO 28, standby GPIO 32, supplies switched by GPIOs 120 (I/O), 16
+(analog) and 33 (core; 16 and 33 are shared with the rear camera). Mainline
+has no driver for it, so this folder has one:
+
+- `camera/sr200pc20/`: the driver, a module. It only plays Samsung's
+  register lists for the Tab A (GPL, from Samsung's kernel source;
+  `gen-regs.py` takes them out): 800x600 and 1600x1200, UYVY, 50 or 60 Hz
+  mains (V4L2 power line control, 60 by default). The sensor runs its own
+  exposure and white balance. Built for the tablet's kernel by
+  `.github/workflows/p550-camera.yml` (the kernel's own source tag and
+  config, `camera/kernel-6.12.1-msm8916.config`; it stops if the config
+  drifts).
+- `files/dtb-camera.py`: the sensor, its supplies and pins, and its link to
+  the camera blocks (camss, CCI) in the device tree, through the same hook
+  as the sound and the S Pen.
+- `camera/libcamera/`: libcamera 0.8.0's simple pipeline asks every sensor
+  for raw-sensor timing in `configure()` and refuses those without a Bayer
+  format, so it lists this camera but cannot start it. The patch falls back
+  to the sensor's size for them; `.github/workflows/p550-libcamera.yml`
+  builds Alpine's own package with it (0.8.0-r102). To be sent upstream.
+
+The Camera app needs a shell fix too (branch `camera-yuv-sensors`): such a
+sensor gives YUV at its own sizes, which the app now converts and scales.
+Preview runs at about 12 fps.
+
+To install, with the two CI artifacts downloaded in one folder:
+`sh devices/samsung-gt5note10wifi/camera/install-camera.sh FOLDER`, then
+reboot. A kernel update needs the module built again.
+
+The rear camera (SiliconFile SR544, 5 Mpx raw, with autofocus and an OTP
+memory on CSI PHY 0) has no driver yet: its settings are only in Samsung's
+closed camera library.
+
 ## Install
 
 You need TWRP on the tablet, adb on the computer, and a backup of `boot`
@@ -144,6 +182,8 @@ Back to the text console: `sudo systemctl disable --now cheip-shell`.
 Display, GPU, touch (every edge), the speaker, Wi-Fi (scan; connecting
 not tried yet), Bluetooth, battery level, USB networking, power and volume
 keys, Home, Back and Recents, the cover sensor, the browser, the S Pen.
+The front camera gives pictures through libcamera (see above); the Camera
+app with it is not checked yet.
 
 The shell runs as a system service while its Wayland socket lives in
 `/run/user/10000`: `deploy.sh` turns on lingering for `user`, or systemd
@@ -159,14 +199,14 @@ Missing:
   of the fork, tried together on `p550-shell-test`): Back in the setup
   screens, the Home key from anywhere and on the lock screen, no gesture
   bar with hardware keys, no flashlight without a flash, bigger tablet
-  icons that open only on the icon, the plugged-in state, and the I2C
+  icons that open only on the icon, the plugged-in state, the I2C
   scan that held the accelerometer's bus (no auto-rotate) for minutes
-  after each start.
+  after each start, radios turned on in airplane mode staying on, and
+  cameras with their own image processor.
 - **Charging status.** The MAX77849's fuel gauge works; its charger has
   no mainline driver (the PMIC's own charger is off in Samsung's tree
   too), so the battery reads "Unknown". The shell fix above shows
   plugged in from the PMIC's USB detection.
-- **Camera** (SR200PC20 front, no mainline driver; the camera block is
-  off in the device tree), **Android** apps and suspend.
+- **Rear camera** (SR544, see above), **Android** apps and suspend.
 - **Updates over the air.** The shell's files are not an apk package on
   this base yet; run `deploy.sh` again for a new release.

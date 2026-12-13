@@ -4,7 +4,10 @@
 # SM-T550's:
 # - sound without the modem DSP (dtb-sound-lpass.py): its QDSP6 sound card
 #   needs the modem;
-# - the S Pen's I2C bus (dtb-spen.py), off on the T550, which has no pen.
+# - the S Pen's I2C bus (dtb-spen.py), off on the T550, which has no pen;
+# - the front camera (dtb-camera.py): its supplies, pins, the sensor on
+#   the camera I2C bus and its link to the camera blocks. The sensor's
+#   driver is a module of its own (camera/install-camera.sh).
 #
 # A kernel update (boot-deploy) copies the stock tree back. This converts
 # it again, with dtc, and keeps the stock one next to it as .orig. Runs
@@ -30,6 +33,12 @@ case $? in
 	0) mv "$T/next.dts" "$T/cur.dts" && done="$done s-pen" ;;
 	3) ;;
 	*) echo "cheip-dtb: S Pen bus not turned on" >&2 ;;
+esac
+python3 "$L/dtb-camera.py" "$T/cur.dts" "$T/next.dts" >/dev/null
+case $? in
+	0) mv "$T/next.dts" "$T/cur.dts" && done="$done front-camera" ;;
+	3) ;;
+	*) echo "cheip-dtb: front camera not added" >&2 ;;
 esac
 [ -n "$done" ] || exit 0
 dtc -q -I dts -O dtb -o "$T/out.dtb" "$T/cur.dts" \
