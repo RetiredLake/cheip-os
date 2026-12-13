@@ -1,0 +1,182 @@
+#!/usr/bin/python3 -I
+# Galaxy Tab A 9.7 with S Pen (SM-P550): the S Pen.
+#
+# The digitizer is a Wacom "G5SP" at 0x56 on I2C bus 78b7000 (switched on
+# in the device tree by dtb-spen.py). It speaks Samsung's own protocol, not
+# the one of Linux's wacom_i2c driver:
+#   query: write 0x2a, read 9 bytes: 0f, x max, y max, pressure max (each
+#          16 bit, big end), firmware (06 56 here)
+#   report: 12 bytes: status (0x80 in range, 0x10 tip down, low nibble a
+#          counter), x, y, pressure (16 bit, big end), hover height
+# Pins (TLMM): 17 powers it, 49 is its interrupt (high until the report is
+# read), 106 is its firmware update line and stays low.
+#
+# The pen becomes a touchscreen of its own (uinput, "S Pen"): the tip down
+# is a touch, so the shell takes it as a finger. Its axes run as the
+# screen's (top left 0,0 upright), so no calibration. While the pen is in
+# range the touchscreen is held (EVIOCGRAB): a hand resting on the glass
+# does not touch. Nothing while the screen is off.
+import fcntl, os, sys, time
+import gpiod
+from gpiod.line import Direction, Edge, Value
+import evdev
+from evdev import ecodes as e
+
+BUS_DEV = "78b7000.i2c"
+ADDR = 0x56
+PIN_POWER, PIN_IRQ, PIN_FWE = 17, 49, 106
+TOUCH_NAME = "Atmel maXTouch Touchscreen"
+
+
+def log(*a):
+    print("cheip-spen:", *a, file=sys.stderr, flush=True)
+
+
+def i2c_dev():
+    for b in sorted(os.listdir("/sys/bus/i2c/devices")):
+        if b.startswith("i2c-") and os.path.basename(os.path.realpath("/sys/bus/i2c/devices/%s/.." % b)) == BUS_DEV:
+            return "/dev/" + b
+    return None
+
+
+def tlmm():
+    for c in sorted(os.listdir("/dev")):
+        if c.startswith("gpiochip"):
+            with gpiod.Chip("/dev/" + c) as ch:
+                if ch.get_info().label == "1000000.pinctrl":
+                    return "/dev/" + c
+    return None
+
+
+def screen_off():
+    return os.path.exists("/run/cheip-screen-off")
+
+
+def main():
+    dev = i2c_dev()
+    chip = tlmm()
+    if not dev or not chip:
+        # the device tree turns the bus on from the next start (dtb-spen.py):
+        # nothing to do until then, and no restart loop
+        log("no I2C bus %s or no pin controller: device tree without the S Pen bus yet" % BUS_DEV)
+        return 0
+    os.system("modprobe i2c-dev uinput 2>/dev/null")
+    req = gpiod.request_lines(chip, consumer="cheip-spen", config={
+        PIN_POWER: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.ACTIVE),
+        PIN_FWE: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE),
+        PIN_IRQ: gpiod.LineSettings(direction=Direction.INPUT, edge_detection=Edge.RISING),
+    })
+    time.sleep(0.2)
+    fd = os.open(dev, os.O_RDWR)
+    fcntl.ioctl(fd, 0x0706, ADDR)
+    q = None
+    for _ in range(10):
+        try:
+            os.write(fd, bytes([0x2A]))
+            time.sleep(0.02)
+            q = os.read(fd, 9)
+            break
+        except OSError:
+            time.sleep(0.2)
+    if not q or q[0] != 0x0F:
+        log("the digitizer did not answer its query:", q.hex(" ") if q else None)
+        return 1
+    xmax, ymax, pmax = (q[1] << 8) | q[2], (q[3] << 8) | q[4], (q[5] << 8) | q[6]
+    log("digitizer %dx%d, pressure %d, firmware %02x%02x on %s" % (xmax, ymax, pmax, q[7], q[8], dev))
+
+    caps = {
+        e.EV_KEY: [e.BTN_TOUCH],
+        e.EV_ABS: [
+            (e.ABS_X, evdev.AbsInfo(0, 0, xmax, 0, 0, 0)),
+            (e.ABS_Y, evdev.AbsInfo(0, 0, ymax, 0, 0, 0)),
+            (e.ABS_MT_SLOT, evdev.AbsInfo(0, 0, 0, 0, 0, 0)),
+            (e.ABS_MT_TRACKING_ID, evdev.AbsInfo(0, 0, 65535, 0, 0, 0)),
+            (e.ABS_MT_POSITION_X, evdev.AbsInfo(0, 0, xmax, 0, 0, 0)),
+            (e.ABS_MT_POSITION_Y, evdev.AbsInfo(0, 0, ymax, 0, 0, 0)),
+        ],
+    }
+    ui = evdev.UInput(caps, name="S Pen", vendor=0x056A, product=0x0001, input_props=[e.INPUT_PROP_DIRECT])
+
+    touch = None          # the touchscreen while it is held for the pen
+    down = False
+    tid = 0
+    last_in_range = 0.0
+
+    def hold_touch(on):
+        nonlocal touch
+        if on and touch is None:
+            for p in evdev.list_devices():
+                d = evdev.InputDevice(p)
+                if d.name == TOUCH_NAME:
+                    try:
+                        d.grab()
+                        touch = d
+                    except OSError:
+                        d.close()
+                    return
+                d.close()
+        elif not on and touch is not None:
+            try:
+                touch.ungrab()
+            except OSError:
+                pass
+            touch.close()
+            touch = None
+
+    def lift():
+        nonlocal down
+        if down:
+            ui.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, -1)
+            ui.write(e.EV_KEY, e.BTN_TOUCH, 0)
+            ui.syn()
+            down = False
+
+    def report(d):
+        nonlocal down, tid, last_in_range
+        st = d[0]
+        x, y = (d[1] << 8) | d[2], (d[3] << 8) | d[4]
+        if st & 0x80:
+            last_in_range = time.monotonic()
+            hold_touch(True)
+        if screen_off():
+            lift()
+            return
+        if st & 0x10:
+            x, y = min(x, xmax), min(y, ymax)
+            if not down:
+                tid = (tid + 1) & 0xFFFF
+                ui.write(e.EV_ABS, e.ABS_MT_SLOT, 0)
+                ui.write(e.EV_ABS, e.ABS_MT_TRACKING_ID, tid)
+                ui.write(e.EV_KEY, e.BTN_TOUCH, 1)
+                down = True
+            ui.write(e.EV_ABS, e.ABS_MT_POSITION_X, x)
+            ui.write(e.EV_ABS, e.ABS_MT_POSITION_Y, y)
+            ui.write(e.EV_ABS, e.ABS_X, x)
+            ui.write(e.EV_ABS, e.ABS_Y, y)
+            ui.syn()
+        else:
+            lift()
+
+    errors = 0
+    while True:
+        if req.wait_edge_events(0.3):
+            req.read_edge_events()
+        # the chip holds its line high until the report is read
+        while req.get_value(PIN_IRQ) == Value.ACTIVE:
+            try:
+                report(os.read(fd, 12))
+                errors = 0
+            except OSError as err:
+                errors += 1
+                if errors in (1, 100):
+                    log("read failed:", err)
+                time.sleep(0.01)
+                break
+        # out of range for a moment: the touchscreen is the hand's again
+        if touch is not None and time.monotonic() - last_in_range > 0.4:
+            lift()
+            hold_touch(False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

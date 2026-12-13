@@ -63,6 +63,27 @@ shell's volume keys and slider set.
   goes, mapped the way libinput maps it for the shell (stop the shell
   first; it ends by itself after 100 s).
 
+## S Pen
+
+The digitizer is a Wacom "G5SP" at 0x56 on I2C bus 78b7000, which the
+SM-T550's mainline tree leaves off (that tablet has no pen):
+`files/dtb-spen.py` turns the bus on, through the same hook as the sound.
+It speaks Samsung's own protocol, not the one of Linux's `wacom_i2c`
+driver (that one is not in the kernel either):
+
+- query: write `0x2a`, read 9 bytes: `0f`, x max 14745, y max 19660,
+  pressure max 2047 (16 bit, big end), firmware (`06 56`);
+- report, while its interrupt line (GPIO 49) is high: 12 bytes, status
+  (`0x80` in range, `0x10` tip down), x, y, pressure, hover height.
+
+GPIO 17 powers it; GPIO 106 is its firmware update line and is held low.
+`files/cheip-spen-gt5note10wifi` (a service) reads it and gives the pen
+as a touchscreen of its own ("S Pen", uinput): the tip down is a touch,
+so the shell takes it like a finger. Its axes run as the screen's, no
+calibration. While the pen is in range the touchscreen is held
+(EVIOCGRAB), so a hand resting on the glass does not touch. Hover,
+pressure and the side button are not used yet.
+
 ## Install
 
 You need TWRP on the tablet, adb on the computer, and a backup of `boot`
@@ -97,11 +118,13 @@ and `userdata` (the way back is to write those two images again).
        dtc alsa-utils python3 \
        py3-gobject3 gtk4.0 webkit2gtk-6.0 \
        gst-plugins-good gst-plugins-bad gst-libav bluez-alsa bluez-alsa-utils \
-       espeak-ng mupdf-tools iw yt-dlp nodejs gnome-keyring libcap-setcap
+       espeak-ng mupdf-tools iw yt-dlp nodejs gnome-keyring libcap-setcap \
+       py3-libgpiod py3-evdev
    ```
 
-   The second line is the browser (Cheip Web), the rest media formats,
-   Bluetooth audio, reading aloud, PDFs and the apps' helpers.
+   The second line is the browser (Cheip Web), then media formats,
+   Bluetooth audio, reading aloud, PDFs and the apps' helpers; the last
+   line is for the S Pen's service.
 
    Then on the computer, with the aarch64 `cheip-shell` package of a
    release (in the release's `dist-cheip-os-ota.tar`, under `aarch64/`):
@@ -120,7 +143,7 @@ Back to the text console: `sudo systemctl disable --now cheip-shell`.
 
 Display, GPU, touch (every edge), the speaker, Wi-Fi (scan; connecting
 not tried yet), Bluetooth, battery level, USB networking, power and volume
-keys, Home, Back and Recents, the cover sensor, the browser.
+keys, Home, Back and Recents, the cover sensor, the browser, the S Pen.
 
 The shell runs as a system service while its Wayland socket lives in
 `/run/user/10000`: `deploy.sh` turns on lingering for `user`, or systemd
@@ -132,9 +155,6 @@ Missing:
 - **Headphones and microphones.** They are on the sound card, but the
   codec's mixer paths are not set and nothing switches to the headphones
   when they are plugged in yet.
-- **S Pen.** It needs a device tree with the Wacom digitizer on I2C
-  (Samsung's tree: `wacom_i2c` at 0x56; `wacom_w9000` in mainline is the
-  lead).
 - **Shell fixes waiting for their pull requests** (each on its own branch
   of the fork, tried together on `p550-shell-test`): Back in the setup
   screens, the Home key from anywhere and on the lock screen, no gesture

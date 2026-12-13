@@ -1,23 +1,41 @@
 #!/bin/sh
-# Galaxy Tab A 9.7 with S Pen (SM-P550): keeps sound without the modem DSP
-# in the device tree lk2nd starts (/boot/msm8916-samsung-gt510.dtb).
+# Galaxy Tab A 9.7 with S Pen (SM-P550): keeps this tablet's changes in the
+# device tree lk2nd starts (/boot/msm8916-samsung-gt510.dtb), the mainline
+# SM-T550's:
+# - sound without the modem DSP (dtb-sound-lpass.py): its QDSP6 sound card
+#   needs the modem;
+# - the S Pen's I2C bus (dtb-spen.py), off on the T550, which has no pen.
 #
-# A kernel update (boot-deploy) copies the stock tree back, whose sound
-# card needs QDSP6 in the modem (see dtb-sound-lpass.py). This converts it
-# again, with dtc, and keeps the stock one next to it as .orig. Runs after
-# every apk transaction (commit hook) and does nothing when the tree is
-# already converted.
-B=/boot/msm8916-samsung-gt510.dtb
+# A kernel update (boot-deploy) copies the stock tree back. This converts
+# it again, with dtc, and keeps the stock one next to it as .orig. Runs
+# after every apk transaction (commit hook) and does nothing when the tree
+# has everything already.
+B=${CHEIP_DTB:-/boot/msm8916-samsung-gt510.dtb}
+L=/usr/libexec/cheip
 [ -f "$B" ] || exit 0
-grep -qa 'qcom,msm8916-qdsp6-sndcard' "$B" || exit 0
-command -v dtc >/dev/null && command -v python3 >/dev/null || { echo "cheip-dtb: dtc or python3 missing, sound stays off" >&2; exit 0; }
+command -v dtc >/dev/null && command -v python3 >/dev/null || { echo "cheip-dtb: dtc or python3 missing, the tree stays as it is" >&2; exit 0; }
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
-dtc -q -I dtb -O dts -o "$T/in.dts" "$B" \
-	&& python3 /usr/libexec/cheip/dtb-sound-lpass.py "$T/in.dts" "$T/out.dts" >/dev/null \
-	&& dtc -q -I dts -O dtb -o "$T/out.dtb" "$T/out.dts" \
+dtc -q -I dtb -O dts -o "$T/cur.dts" "$B" || { echo "cheip-dtb: cannot read $B" >&2; exit 0; }
+done=""
+stock=0
+if grep -q 'qcom,msm8916-qdsp6-sndcard' "$T/cur.dts"; then
+	stock=1
+	python3 "$L/dtb-sound-lpass.py" "$T/cur.dts" "$T/next.dts" >/dev/null \
+		&& mv "$T/next.dts" "$T/cur.dts" && done="$done sound" \
+		|| echo "cheip-dtb: sound conversion failed" >&2
+fi
+python3 "$L/dtb-spen.py" "$T/cur.dts" "$T/next.dts" >/dev/null
+case $? in
+	0) mv "$T/next.dts" "$T/cur.dts" && done="$done s-pen" ;;
+	3) ;;
+	*) echo "cheip-dtb: S Pen bus not turned on" >&2 ;;
+esac
+[ -n "$done" ] || exit 0
+dtc -q -I dts -O dtb -o "$T/out.dtb" "$T/cur.dts" \
 	&& dtc -q -I dtb -O dts -o /dev/null "$T/out.dtb" \
-	|| { echo "cheip-dtb: conversion failed, the stock tree stays" >&2; exit 0; }
-cp "$B" "$B.orig"
+	|| { echo "cheip-dtb: the new tree does not build, $B stays" >&2; exit 0; }
+# the stock tree is kept once, before anything of ours is in it
+[ "$stock" = 1 ] && cp "$B" "$B.orig"
 cp "$T/out.dtb" "$B.new" && sync && mv "$B.new" "$B" && sync
-echo "cheip-dtb: sound without the modem DSP put back in $B"
+echo "cheip-dtb:$done put back in $B (in effect from the next start)"

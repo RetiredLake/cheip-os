@@ -1,0 +1,13 @@
+[Unit]
+Description=S Pen of the Galaxy Tab A 9.7 (Wacom digitizer as a touchscreen)
+After=systemd-modules-load.service systemd-udevd.service
+Before=cheip-shell.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/cheip/cheip-spen-gt5note10wifi
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
