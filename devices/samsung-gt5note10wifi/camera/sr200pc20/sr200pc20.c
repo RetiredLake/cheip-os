@@ -25,7 +25,12 @@
 
 #define SR200PC20_REG_PAGE	0x03
 #define SR200PC20_REG_ID	0x04
+/* 0xb4 on the Tab A's SR200PC20M, 0x92 on earlier SR200PC20 */
+#define SR200PC20M_CHIP_ID	0xb4
 #define SR200PC20_CHIP_ID	0x92
+/* the pixel array: 800x600 is all of it, binned */
+#define SR200PC20_NATIVE_W	1600
+#define SR200PC20_NATIVE_H	1200
 #define SR200PC20_PAUSE		0xff
 /* "00: CrYCbY, 01: CbYCrY" (page 0x10, register 0x10): the lists set 01 */
 #define SR200PC20_CODE		MEDIA_BUS_FMT_UYVY8_1X16
@@ -40,19 +45,23 @@ static const char * const sr200pc20_supply_names[] = {
 struct sr200pc20_mode {
 	u32 width;
 	u32 height;
+	/* nominal blanking at the pixel rate (= MCLK): about 15 fps at
+	 * 800x600, 7.5 at 1600x1200 (the sensor slows down in low light) */
+	u32 hblank;
+	u32 vblank;
 	const struct sr200pc20_reg *regs[2];	/* 50 Hz, 60 Hz */
 	unsigned int nregs[2];
 };
 
 static const struct sr200pc20_mode sr200pc20_modes[] = {
 	{
-		.width = 800, .height = 600,
+		.width = 800, .height = 600, .hblank = 800, .vblank = 395,
 		.regs = { sr200pc20_800x600_50hz, sr200pc20_800x600_60hz },
 		.nregs = { ARRAY_SIZE(sr200pc20_800x600_50hz),
 			   ARRAY_SIZE(sr200pc20_800x600_60hz) },
 	},
 	{
-		.width = 1600, .height = 1200,
+		.width = 1600, .height = 1200, .hblank = 400, .vblank = 392,
 		.regs = { sr200pc20_1600x1200, sr200pc20_1600x1200 },
 		.nregs = { ARRAY_SIZE(sr200pc20_1600x1200),
 			   ARRAY_SIZE(sr200pc20_1600x1200) },
@@ -70,6 +79,8 @@ struct sr200pc20 {
 	struct regulator_bulk_data supplies[SR200PC20_NUM_SUPPLIES];
 	struct v4l2_ctrl_handler ctrls;
 	struct v4l2_ctrl *flicker;
+	struct v4l2_ctrl *hblank;
+	struct v4l2_ctrl *vblank;
 	s64 link_freq[1];
 	bool streaming;
 };
@@ -266,7 +277,33 @@ static int sr200pc20_set_fmt(struct v4l2_subdev *sd,
 	mode = sr200pc20_find_mode(format->format.width, format->format.height);
 	sr200pc20_fill_fmt(mode, &format->format);
 	*v4l2_subdev_state_get_format(state, 0) = format->format;
+	if (format->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
+		/* the state lock is the control lock */
+		__v4l2_ctrl_modify_range(sr->hblank, mode->hblank, mode->hblank,
+					 1, mode->hblank);
+		__v4l2_ctrl_modify_range(sr->vblank, mode->vblank, mode->vblank,
+					 1, mode->vblank);
+	}
 	return 0;
+}
+
+/* no cropping: every mode reads the whole array (800x600 binned) */
+static int sr200pc20_get_selection(struct v4l2_subdev *sd,
+				   struct v4l2_subdev_state *state,
+				   struct v4l2_subdev_selection *sel)
+{
+	switch (sel->target) {
+	case V4L2_SEL_TGT_CROP:
+	case V4L2_SEL_TGT_CROP_DEFAULT:
+	case V4L2_SEL_TGT_CROP_BOUNDS:
+	case V4L2_SEL_TGT_NATIVE_SIZE:
+		sel->r.left = 0;
+		sel->r.top = 0;
+		sel->r.width = SR200PC20_NATIVE_W;
+		sel->r.height = SR200PC20_NATIVE_H;
+		return 0;
+	}
+	return -EINVAL;
 }
 
 static int sr200pc20_init_state(struct v4l2_subdev *sd,
@@ -296,6 +333,7 @@ static const struct v4l2_subdev_pad_ops sr200pc20_pad_ops = {
 	.enum_frame_size = sr200pc20_enum_frame_size,
 	.get_fmt = v4l2_subdev_get_fmt,
 	.set_fmt = sr200pc20_set_fmt,
+	.get_selection = sr200pc20_get_selection,
 };
 
 static const struct v4l2_subdev_ops sr200pc20_subdev_ops = {
@@ -317,7 +355,7 @@ static int sr200pc20_init_controls(struct sr200pc20 *sr)
 	ret = v4l2_fwnode_device_parse(sr->dev, &props);
 	if (ret)
 		return ret;
-	v4l2_ctrl_handler_init(hdl, 5);
+	v4l2_ctrl_handler_init(hdl, 7);
 	/* one byte per pixel clock on one lane, the clock doubled by the PLL:
 	 * the link runs at 8 x MCLK, the pixel rate (16 bit) is MCLK */
 	ctrl = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ, 0, 0,
@@ -326,6 +364,19 @@ static int sr200pc20_init_controls(struct sr200pc20 *sr)
 		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 			  clk_get_rate(sr->mclk));
+	/* read only: libcamera reads the frame timing from them */
+	sr->hblank = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_HBLANK,
+				       sr200pc20_modes[0].hblank,
+				       sr200pc20_modes[0].hblank, 1,
+				       sr200pc20_modes[0].hblank);
+	sr->vblank = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_VBLANK,
+				       sr200pc20_modes[0].vblank,
+				       sr200pc20_modes[0].vblank, 1,
+				       sr200pc20_modes[0].vblank);
+	if (sr->hblank)
+		sr->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	if (sr->vblank)
+		sr->vblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	sr->flicker = v4l2_ctrl_new_std_menu(hdl, &sr200pc20_ctrl_ops,
 				V4L2_CID_POWER_LINE_FREQUENCY,
 				V4L2_CID_POWER_LINE_FREQUENCY_60HZ,
@@ -405,8 +456,8 @@ static int sr200pc20_probe(struct i2c_client *client)
 		ret = dev_err_probe(dev, id, "no answer at 0x%02x\n", client->addr);
 		goto power_off;
 	}
-	if (id != SR200PC20_CHIP_ID)
-		dev_warn(dev, "chip id 0x%02x, expected 0x%02x\n", id, SR200PC20_CHIP_ID);
+	if (id != SR200PC20M_CHIP_ID && id != SR200PC20_CHIP_ID)
+		dev_warn(dev, "unknown chip id 0x%02x\n", id);
 	dev_info(dev, "SR200PC20 (id 0x%02x), MCLK %lu Hz\n", id, clk_get_rate(sr->mclk));
 
 	ret = sr200pc20_init_controls(sr);
