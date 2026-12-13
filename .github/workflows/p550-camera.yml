@@ -20,7 +20,7 @@ jobs:
       - name: Build in Alpine edge
         run: |
           docker run --rm -v "$PWD:/w" -w /w -e KTAG -e CAM alpine:edge sh -euxc '
-            apk add -q build-base clang lld llvm bison flex elfutils-dev openssl-dev \
+            apk add -q build-base pahole clang lld llvm bison flex elfutils-dev openssl-dev \
               perl python3 linux-headers findutils bc diffutils tar curl gzip \
               zstd kmod
             clang --version | head -1
@@ -28,6 +28,13 @@ jobs:
             K=/w/linux-${KTAG#v}
             cp "$CAM/kernel-6.12.1-msm8916.config" "$K/.config"
             make -C "$K" ARCH=arm64 LLVM=1 HOSTLDFLAGS=-fuse-ld=lld olddefconfig
+            # the module must see the kernel exactly as built: an option the
+            # toolchain here turns off (BTF without pahole) changes struct module
+            "$K/scripts/diffconfig" "$CAM/kernel-6.12.1-msm8916.config" "$K/.config" \
+              | grep -vE "(CC_VERSION_TEXT|CLANG_VERSION|LLD_VERSION|AS_VERSION|PAHOLE_VERSION|RUSTC_|BINDGEN_)" \
+              > /w/config-drift.txt || true
+            cat /w/config-drift.txt
+            [ ! -s /w/config-drift.txt ] || { echo "config differs from the tablet kernel"; exit 1; }
             make -C "$K" ARCH=arm64 LLVM=1 HOSTLDFLAGS=-fuse-ld=lld -j"$(nproc)" modules_prepare
             # no Module.symvers without a whole kernel build: unresolved
             # symbols are the running kernel'"'"'s, resolved at load time
