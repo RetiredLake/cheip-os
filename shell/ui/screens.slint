@@ -367,7 +367,8 @@ export component LockScreen inherits Rectangle {
     property <bool> asking: false;
     // an app to open once unlocked (a shortcut tapped with a PIN set)
     property <string> pending: "";
-    function unlock() {
+    // also the hardware Home key (main.slint)
+    public function unlock() {
         root.peek = -1;
         if (Sys.lock-type == 0) { Shell.unlock(); } else { root.asking = true; }
     }
@@ -862,6 +863,8 @@ export component HomeScreen inherits Rectangle {
     property <int> pages: root.n <= root.before ? root.wp + 1
         : root.wp + 1 + (root.n - root.before - root.first > 0 ? ceil((root.n - root.before - root.first) / root.per-page) : 0);
     property <int> page: 0;
+    // the hardware Home key on the home already: back to the first page
+    public function first-page() { root.page = 0; }
     // dragging an app to the side of the screen: -1 left, 1 right
     property <int> edge: 0;
     pure function page-of(s: int) -> int {
