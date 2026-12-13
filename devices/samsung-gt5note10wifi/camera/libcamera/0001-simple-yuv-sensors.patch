@@ -1,0 +1,33 @@
+From: RetiredLake
+Subject: [PATCH] pipeline: simple: Don't refuse sensors without a Bayer format
+
+Since the simple pipeline reports ScalerCropMaximum, configure() calls
+CameraSensor::sensorInfo(), which returns -EINVAL for any sensor without
+a Bayer format. Sensors with their own ISP (YUV output, e.g. the
+SiliconFile SR200PC20 of the Galaxy Tab A 9.7) can no longer be
+configured at all. Fall back to the sensor's resolution as the crop for
+them; raw sensors still fail as before.
+
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1562,10 +1562,18 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
++	/*
++	 * Sensors that output processed images (YUV, RGB) have no Bayer
++	 * format and sensorInfo() fails for them: report their full
++	 * resolution as the crop instead of refusing to configure them.
++	 */
+ 	IPACameraSensorInfo sensorInfo;
+ 	ret = data->sensor_->sensorInfo(&sensorInfo);
+-	if (ret)
+-		return ret;
++	if (ret) {
++		if (BayerFormat::fromMbusCode(format.code).isValid())
++			return ret;
++		sensorInfo.analogCrop = Rectangle(data->sensor_->resolution());
++	}
+ 
+ 	data->properties_.set(properties::ScalerCropMaximum, sensorInfo.analogCrop);
+ 	data->scalerCrop_ = sensorInfo.analogCrop;
