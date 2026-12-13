@@ -20,7 +20,7 @@ jobs:
       - name: Build in Alpine edge
         run: |
           docker run --rm -v "$PWD:/w" -w /w -e KTAG -e CAM alpine:edge sh -euxc '
-            apk add -q clang lld llvm make bison flex elfutils-dev openssl-dev \
+            apk add -q build-base clang lld llvm bison flex elfutils-dev openssl-dev \
               perl python3 linux-headers findutils bc diffutils tar curl gzip \
               zstd kmod
             clang --version | head -1
