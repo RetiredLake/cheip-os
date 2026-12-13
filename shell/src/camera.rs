@@ -23,6 +23,12 @@ pub struct CamInfo {
     pub model: String,
     /// Largest frame the sensor gives (0 when unknown)
     pub max: (u32, u32),
+    /// The sensor makes the picture itself (YUV or RGB out, its own image
+    /// processor, as on older front cameras): libcamera passes it on as it
+    /// comes, in the sensor's own format and sizes, so it is converted and
+    /// scaled here. Raw sensors go through libcamera's ISP, which already
+    /// gives RGBA at any size.
+    pub processed: bool,
 }
 
 impl CamInfo {
@@ -60,8 +66,8 @@ pub fn list() -> Vec<CamInfo> {
             .and_then(|c| c.split(|b| *b == 0).next().map(|s| String::from_utf8_lossy(s).to_string()))
             .map(|c| c.rsplit(',').next().unwrap_or("").to_string())
             .unwrap_or_default();
-        let max = max_size(&Path::new("/dev").join(&name)).unwrap_or((0, 0));
-        out.push(CamInfo { id, front: orient == 0, rotation: read_u32(&node.join("rotation")).unwrap_or(0) % 360, model, max });
+        let (max, processed) = sensor_formats(&Path::new("/dev").join(&name)).unwrap_or(((0, 0), false));
+        out.push(CamInfo { id, front: orient == 0, rotation: read_u32(&node.join("rotation")).unwrap_or(0) % 360, model, max, processed });
     }
     let rank = |c: &CamInfo| (c.front, c.lens_label() != "1×", c.id.clone());
     out.sort_by_key(rank);
@@ -74,9 +80,18 @@ fn read_u32(p: &Path) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(..4)?.try_into().ok()?))
 }
 
-/// The largest frame size the sensor lists on its pad 0
+/// A media bus code of a finished picture: RGB (0x1xxx) or YUV (0x2xxx),
+/// not raw Bayer (0x3xxx) or anything else
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+fn processed_code(code: u32) -> bool {
+    matches!(code >> 12, 1 | 2)
+}
+
+/// The largest frame size the sensor lists on its pad 0, and whether all
+/// its formats are finished pictures (media bus codes 0x1xxx RGB, 0x2xxx
+/// YUV) rather than raw Bayer (0x3xxx)
 #[cfg(feature = "native")]
-fn max_size(dev: &Path) -> Option<(u32, u32)> {
+fn sensor_formats(dev: &Path) -> Option<((u32, u32), bool)> {
     use std::os::fd::AsRawFd;
     #[repr(C)]
     #[derive(Default)]
@@ -109,12 +124,14 @@ fn max_size(dev: &Path) -> Option<(u32, u32)> {
     const WHICH_ACTIVE: u32 = 1;
     let f = std::fs::File::open(dev).ok()?;
     let mut best = (0u32, 0u32);
+    let mut processed = true;
     for ci in 0..16 {
         let mut c = CodeEnum { index: ci, which: WHICH_ACTIVE, ..Default::default() };
         // SAFETY: the struct matches the kernel's layout for this ioctl
         if unsafe { libc::ioctl(f.as_raw_fd(), ENUM_CODE as _, &mut c) } != 0 {
             break;
         }
+        processed &= processed_code(c.code);
         for si in 0..16 {
             let mut s = SizeEnum { index: si, code: c.code, which: WHICH_ACTIVE, ..Default::default() };
             // SAFETY: as above
@@ -126,11 +143,11 @@ fn max_size(dev: &Path) -> Option<(u32, u32)> {
             }
         }
     }
-    (best.0 > 0).then_some(best)
+    (best.0 > 0).then_some((best, processed))
 }
 
 #[cfg(not(feature = "native"))]
-fn max_size(_dev: &Path) -> Option<(u32, u32)> {
+fn sensor_formats(_dev: &Path) -> Option<((u32, u32), bool)> {
     None
 }
 
@@ -249,10 +266,37 @@ mod real {
         gst::ElementFactory::make(name).build().map_err(|_| format!("GStreamer element {name} missing"))
     }
 
-    fn source(cam: &CamInfo) -> Result<gst::Element, String> {
+    /// The camera as a source of `size` frames (None: the preview's size)
+    fn source(cam: &CamInfo, size: Option<(u32, u32)>) -> Result<gst::Element, String> {
         let src = make("libcamerasrc")?;
         src.set_property("camera-name", &cam.id);
-        Ok(src)
+        if !cam.processed {
+            return Ok(src);
+        }
+        // a sensor with its own image processor: libcamera gives its YUV
+        // as it is, here it becomes RGBA at the size asked for. A photo at
+        // the sensor's full size asks the sensor for it (left free, the
+        // camera would run at its small preview size, scaled up)
+        let conv = make("videoconvert")?;
+        let scale = make("videoscale")?;
+        let bin = gst::Bin::new();
+        let mut chain = vec![src];
+        if let Some((w, h)) = size.filter(|s| *s == cam.max) {
+            let native = make("capsfilter")?;
+            native.set_property(
+                "caps",
+                gst::Caps::builder("video/x-raw").field("width", w as i32).field("height", h as i32).build(),
+            );
+            chain.push(native);
+        }
+        chain.push(conv);
+        chain.push(scale.clone());
+        bin.add_many(&chain).map_err(|e| e.to_string())?;
+        gst::Element::link_many(&chain).map_err(|e| e.to_string())?;
+        let pad = scale.static_pad("src").ok_or("videoscale without a src pad")?;
+        let ghost = gst::GhostPad::with_target(&pad).map_err(|e| e.to_string())?;
+        bin.add_pad(&ghost).map_err(|e| e.to_string())?;
+        Ok(bin.upcast())
     }
 
     fn rgba_caps(w: u32, h: u32) -> gst::Caps {
@@ -308,7 +352,7 @@ mod real {
                 return Err("GStreamer not available".into());
             }
             let pipe = gst::Pipeline::new();
-            let src = source(cam)?;
+            let src = source(cam, None)?;
             let caps = make("capsfilter")?;
             caps.set_property("caps", rgba_caps(1280, 960));
             let flip = make("videoflip")?;
@@ -416,7 +460,7 @@ mod real {
 
         fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
             let pipe = gst::Pipeline::new();
-            let src = source(cam)?;
+            let src = source(cam, Some((w, h)))?;
             let caps = make("capsfilter")?;
             caps.set_property("caps", rgba_caps(w, h));
             let sink = gst_app::AppSink::builder().max_buffers(2).drop(true).sync(false).build();
@@ -453,5 +497,20 @@ mod real {
             stop(&pipe);
             frame.ok_or_else(|| format!("{w}x{h}: no frame"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::processed_code;
+
+    #[test]
+    fn processed_codes() {
+        assert!(processed_code(0x200f)); // UYVY8_1X16 (SR200PC20)
+        assert!(processed_code(0x2011)); // YUYV8_1X16
+        assert!(processed_code(0x100a)); // RGB888_1X24
+        assert!(!processed_code(0x300f)); // SRGGB10_1X10
+        assert!(!processed_code(0x3014)); // SRGGB8_1X8
+        assert!(!processed_code(0x4001)); // JPEG_1X8
     }
 }
