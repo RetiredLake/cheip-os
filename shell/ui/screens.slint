@@ -780,16 +780,18 @@ export component HomeScreen inherits Rectangle {
     // screen): icon, label and gaps always whole, nothing cut
     property <length> icon: max(28px, min(root.base-icon, root.row-step - (Style.labels ? 34px : 16px), root.col-w - 20px));
     // the dock keeps phone-sized icons whatever the grid: in 2 big columns
-    // its four icons spilled out of the pill
-    property <length> dicon: min((root.land ? 44px : 56px) * (Style.icon-size == 0 ? 0.9 : Style.icon-size == 2 ? 1.1 : 1), 64px);
+    // its four icons spilled out of the pill. A tablet's grid icons are
+    // bigger, and the dock grows with them (from base-icon: icon depends on
+    // the rows, which depend on the dock)
+    property <length> dicon: root.tab ? min(root.base-icon, 72px) : min((root.land ? 44px : 56px) * (Style.icon-size == 0 ? 0.9 : Style.icon-size == 2 ? 1.1 : 1), 64px);
     // Space taken at the bottom by the navigation buttons or the keyboard:
     // the wallpaper still runs behind them, only the content moves up
     in property <length> inset: 0px;
     // landscape with the three buttons: they sit in a rail on the right
     in property <length> inset-r: 0px;
     property <length> uw: root.width - root.inset-r;
-    property <length> dock-y: root.height - root.inset - (root.land ? 76px : 108px);
-    property <length> dock-h: root.land ? 64px : 84px;
+    property <length> dock-h: root.tab ? root.dicon + 28px : root.land ? 64px : 84px;
+    property <length> dock-y: root.height - root.inset - root.dock-h - (root.land ? 12px : 24px);
     // Widgets: two per row, plus an "Add" tile in edit mode
     property <int> wn: Shell.widgets.length;
     property <bool> hero: Sys.w-hero && !Shell.searching;
@@ -882,10 +884,14 @@ export component HomeScreen inherits Rectangle {
     // a tap opens an app on its icon or its name, not anywhere in its cell:
     // on a tablet the cell is far wider than the icon, and its empty part
     // took a swipe that lifted for a moment as a tap on that app
+    // a phone's cell is little more than its icon: all of it opens the app.
+    // A tablet's is wide and tall: only the icon and its label do, so a tap
+    // or a swipe started between icons opens nothing
     pure function on-icon(s: int, x: length, y: length) -> bool {
+        if (!root.tab) { return true; }
         let ix = root.slot-x(s);
         let iy = root.slot-y(s);
-        return x >= ix - 16px && x <= ix + root.icon + 16px && y >= iy - 12px && y <= iy + root.icon + (Style.labels ? 30px : 12px);
+        return x >= ix - 6px && x <= ix + root.icon + 6px && y >= iy - 6px && y <= iy + root.icon + (Style.labels ? 22px : 6px);
     }
     pure function index-at(x: length, y: length) -> int {
         if (x < 0 || y < 0) { return -1; }
