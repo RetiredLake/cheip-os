@@ -1,0 +1,54 @@
+# Fork only, not for upstream: Alpine's libcamera package for the Galaxy
+# Tab A 9.7 with one patch (devices/samsung-gt5note10wifi/camera/libcamera):
+# the simple pipeline refuses sensors without a Bayer format, so the front
+# camera (SR200PC20, YUV) can't be configured. Alpine's own recipe and
+# version, release 102 so apk keeps it over Alpine's r2; built natively on
+# an arm64 runner. To be dropped once libcamera is fixed upstream.
+name: p550 libcamera
+on:
+  push:
+    branches: [p550-camera]
+    paths:
+      - devices/samsung-gt5note10wifi/camera/libcamera/**
+      - .github/workflows/p550-libcamera.yml
+  workflow_dispatch:
+
+jobs:
+  apk:
+    if: github.repository == 'RetiredLake/cheip-os'
+    runs-on: ubuntu-24.04-arm
+    env:
+      CAM: devices/samsung-gt5note10wifi/camera
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Alpine edge (aarch64)
+        run: |
+          docker run --rm -v "$PWD:/w" -e CAM alpine:edge sh -euxc '
+            apk add -q alpine-sdk git doas sudo
+            adduser -D builder
+            addgroup builder abuild
+            echo "permit nopass builder" > /etc/doas.d/builder.conf
+            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            git clone -q --depth 1 --filter=blob:none --sparse \
+              https://gitlab.alpinelinux.org/alpine/aports.git /aports
+            cd /aports
+            git sparse-checkout set community/libcamera
+            cd community/libcamera
+            # the version the tablet runs, or the patch may not fit
+            grep -qx "pkgver=0.8.0" APKBUILD
+            cp /w/$CAM/libcamera/*.patch .
+            sed -i -e "s/^pkgrel=.*/pkgrel=102/" APKBUILD
+            awk "{print} /^source=/{print \"\t0001-simple-yuv-sensors.patch\"}" APKBUILD > A
+            mv A APKBUILD
+            grep -nE "^pkgrel=|\.patch" APKBUILD
+            chown -R builder /aports
+            su builder -c "abuild-keygen -a -n && abuild checksum && abuild -r -P /packages"
+            mkdir -p /w/out
+            find /packages -name "*.apk" | grep -vE "dbg|dev|doc|qcam|py3-" \
+              | xargs -I{} cp {} /w/out/
+            ls -la /w/out
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libcamera-0.8.0-r102-aarch64
+          path: out/*.apk

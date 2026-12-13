@@ -6,6 +6,10 @@ name: p550 camera module
 on:
   push:
     branches: [p550-camera]
+    paths:
+      - devices/samsung-gt5note10wifi/camera/sr200pc20/**
+      - devices/samsung-gt5note10wifi/camera/kernel-*.config
+      - .github/workflows/p550-camera.yml
   workflow_dispatch:
 
 jobs:
