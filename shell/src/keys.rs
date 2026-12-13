@@ -37,6 +37,15 @@ pub fn mono_secs() -> u64 {
 }
 
 /// Milliseconds on the same clock (double presses)
+/// Hardware Home and Back keys, found by listen() (a tablet with its keys
+/// under the screen, the Galaxy S4): the shell then shows no on-screen
+/// navigation
+static HW_NAV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn hw_nav() -> bool {
+    HW_NAV.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn mono_ms() -> u64 {
     static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
     START.get_or_init(web_time::Instant::now).elapsed().as_millis() as u64 + 1
@@ -50,7 +59,12 @@ pub fn touch_activity() {
 pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
     use crate::evdev_lite::{enumerate, EV_KEY, KEY_APPSELECT, KEY_BACK, KEY_HOME, KEY_MENU, KEY_POWER, KEY_VOLUMEDOWN, KEY_VOLUMEUP};
     touch_activity();
+    let (mut home, mut back) = (false, false);
     for mut dev in enumerate() {
+        // the two may sit on different devices: Home on gpio-keys, Back on
+        // the touchscreen's own keys
+        home |= dev.has_key(KEY_HOME);
+        back |= dev.has_key(KEY_BACK);
         if !(dev.has_key(KEY_VOLUMEUP) || dev.has_key(KEY_VOLUMEDOWN) || dev.has_key(KEY_POWER) || dev.has_key(KEY_HOME) || dev.has_key(KEY_BACK) || dev.has_key(KEY_MENU) || dev.has_key(KEY_APPSELECT)) {
             // Touchscreen and the rest: only note that the user is there
             let _ = std::thread::Builder::new().name("touch-watch".into()).spawn(move || loop {
@@ -131,6 +145,7 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
             }
         });
     }
+    HW_NAV.store(home && back, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg(not(feature = "native"))]

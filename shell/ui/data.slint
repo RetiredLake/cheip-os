@@ -107,6 +107,9 @@ export global Sys {
     callback standby-pick(string);
     // System navigation: true = Back/Home/Recents buttons, false = gestures
     in-out property <bool> nav-buttons: false;
+    // hardware Home and Back keys (a tablet, the Galaxy S4): no on-screen
+    // navigation, neither buttons nor gestures, and no choice of it in Settings
+    in property <bool> hw-nav: false;
     // Home widget: which tiles it shows (Settings > Wallpaper & style)
     in-out property <bool> w-show: false;
     // the big home widget: clock and up to three things chosen

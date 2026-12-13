@@ -62,5 +62,7 @@ fn main() -> Result<(), slint::PlatformError> {
     cheip_shell::keys::listen(|k| {
         let _ = slint::invoke_from_event_loop(move || controller::on_key(k));
     });
+    // hardware Home and Back keys: no on-screen navigation
+    ui.global::<cheip_shell::Sys>().set_hw_nav(cheip_shell::keys::hw_nav());
     ui.run()
 }
