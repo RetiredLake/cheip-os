@@ -1,13 +1,14 @@
-# Fork only, not for upstream: builds the Galaxy Tab A 9.7's front camera
-# driver (devices/samsung-gt5note10wifi/camera) as a module for the
-# tablet's kernel: the same source tag, the tablet's own config, clang and
-# lld from Alpine edge as pmOS builds it.
+# Fork only, not for upstream: builds the Galaxy Tab A 9.7's camera
+# drivers (devices/samsung-gt5note10wifi/camera: sr200pc20 front, sr544
+# rear) as modules for the tablet's kernel: the same source tag, the
+# tablet's own config, clang and lld from Alpine edge as pmOS builds it.
 name: p550 camera module
 on:
   push:
     branches: [p550-camera]
     paths:
       - devices/samsung-gt5note10wifi/camera/sr200pc20/**
+      - devices/samsung-gt5note10wifi/camera/sr544/**
       - devices/samsung-gt5note10wifi/camera/kernel-*.config
       - .github/workflows/p550-camera.yml
   workflow_dispatch:
@@ -43,11 +44,15 @@ jobs:
             make -C "$K" ARCH=arm64 LLVM=1 HOSTLDFLAGS=-fuse-ld=lld -j"$(nproc)" modules_prepare
             # no Module.symvers without a whole kernel build: unresolved
             # symbols are the running kernel'"'"'s, resolved at load time
-            make -C "$K" ARCH=arm64 LLVM=1 HOSTLDFLAGS=-fuse-ld=lld KBUILD_MODPOST_WARN=1 \
-              M="/w/$CAM/sr200pc20" modules
-            modinfo "/w/$CAM/sr200pc20/sr200pc20.ko"
+            for m in sr200pc20 sr544; do
+              make -C "$K" ARCH=arm64 LLVM=1 HOSTLDFLAGS=-fuse-ld=lld KBUILD_MODPOST_WARN=1 \
+                M="/w/$CAM/$m" modules
+              modinfo "/w/$CAM/$m/$m.ko"
+            done
           '
       - uses: actions/upload-artifact@v4
         with:
-          name: sr200pc20-6.12.1-msm8916
-          path: ${{ env.CAM }}/sr200pc20/sr200pc20.ko
+          name: camera-modules-6.12.1-msm8916
+          path: |
+            ${{ env.CAM }}/sr200pc20/sr200pc20.ko
+            ${{ env.CAM }}/sr544/sr544.ko
