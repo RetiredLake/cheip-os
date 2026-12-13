@@ -401,7 +401,8 @@ fn opt(st: &State, k: &str) -> String {
     match k {
         // older switch: on = camera
         "powerapp" => if st.store.data.prefs.get("powercam").map(|v| v == "1").unwrap_or(false) { "Camera".into() } else { "Off".into() },
-        "lock_left" => "Flashlight".into(),
+        // the flashlight where there is one, nothing on a tablet without a flash
+        "lock_left" => if !st.live || sys::has_torch() { "Flashlight" } else { "None" }.into(),
         // rows that fit the screen: 4 x 4 forced was cramped on 480x854
         "gridcols" => "4 columns, rows that fit".into(),
         "iconsize" => "Normal".into(),
@@ -412,11 +413,14 @@ fn opt(st: &State, k: &str) -> String {
 }
 
 /// Choices for a list row: fixed ones, or any app for the shortcuts
-fn opt_list(ui: &AppWindow, _st: &State, k: &str) -> Vec<String> {
+fn opt_list(ui: &AppWindow, st: &State, k: &str) -> Vec<String> {
     use slint::Model;
     match k {
         "lock_left" | "lock_right" | "powerapp" => {
             let mut v: Vec<String> = vec![if k == "powerapp" { "Off" } else { "None" }.into(), "Flashlight".into(), "Camera".into()];
+            if st.live && !sys::has_torch() {
+                v.retain(|x| x != "Flashlight");
+            }
             let mut apps: Vec<String> = ui.global::<Shell>().get_apps().iter()
                 .filter(|a| a.id.as_str() != "camera")
                 .map(|a| a.name.to_string())

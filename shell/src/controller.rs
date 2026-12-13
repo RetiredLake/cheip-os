@@ -321,7 +321,11 @@ impl State {
                 Toggle { id: "alarm", label: "Alarm", on: false },
                 Toggle { id: "android", label: "Android", on: false },
                 Toggle { id: "gps", label: "Location", on: false },
-            ],
+            ]
+            .into_iter()
+            // the flashlight tile only where a flash LED is there to light
+            .filter(|t| t.id != "torcia" || !live || sys::has_torch())
+            .collect(),
             recents: Vec::new(),
             search: String::new(),
             note_filter: 0,
